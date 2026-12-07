@@ -47,9 +47,13 @@ class HookCase(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(textwrap.dedent(text))
 
-    def stop(self, active=False, session="s1", **env):
+    def stop(self, active=False, session="s1", message=None, transcript=None, **env):
         event = {"session_id": session, "cwd": str(self.repo), "hook_event_name": "Stop",
                  "stop_hook_active": active}
+        if message is not None:
+            event["last_assistant_message"] = message  # sent by Claude Code and Codex
+        if transcript is not None:
+            event["transcript_path"] = str(transcript)
         full_env = dict(os.environ, NDT_HOME=str(self.home), **{k: str(v) for k, v in env.items()})
         p = subprocess.run([sys.executable, str(STOP)], input=json.dumps(event), text=True,
                            capture_output=True, env=full_env, cwd=self.repo, timeout=120)

@@ -2,10 +2,14 @@
 """No Duct Tape stop gate: a Stop hook for Claude Code and Codex.
 
 When the agent tries to end its turn, this script:
-  1. scans the lines it added for signs of unfinished work (TODOs, stubs,
-     skipped tests, swallowed errors, suppressed checks);
-  2. asks for a definition of done when a sizeable change has none;
-  3. runs the Verify commands from .ndt/contract.md and, if one fails,
+  0. checks the final reply for defects passed off as done (always; see ndt_answer.py);
+  1. scans the lines added this session for unfinished work (TODOs, stubs,
+     skipped tests, swallowed errors, suppressed checks) and leftovers
+     (debug output, commented-out code);
+  2. asks for a definition of done when a sizeable change has none, and in
+     design work for real options in it;
+  3. requires the project's test suite in the Verify block;
+  4. runs the Verify commands from .ndt/contract.md and, if one fails,
      sends the agent back to work with the failing output.
 
 Protocol (shared by both tools): the hook event arrives as JSON on stdin and
@@ -25,7 +29,9 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ndt_lib import ALL_SCANS, detect_checks, ensure_ndt_dir, load_settings, ndt_home  # noqa: E402
+from ndt_lib import (ALL_SCANS, detect_checks, detect_test_suites, ensure_ndt_dir,  # noqa: E402
+                     is_test_command, load_settings, ndt_home)
+import ndt_answer  # noqa: E402
 
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 TEXT_EXTS_SKIPPED_FOR_SCAN = {".md", ".markdown", ".txt", ".rst", ".adoc", ".lock", ".svg"}
@@ -57,6 +63,17 @@ PATTERNS = [
 ]
 EXCEPT_ONLY = re.compile(r"^\s*except(\s+[\w.]+(\s+as\s+\w+)?)?\s*:\s*$")
 PASS_ONLY = re.compile(r"^\s*(pass|\.\.\.)\s*$")
+
+# Leftovers (rule 6): debug output outside tests, and blocks of commented-out code.
+DEBUG_PRINT = re.compile(
+    r"^\s*(print\(|pprint\(|console\.(log|debug|dir|trace)\(|dbg!\(|fmt\.Print(ln|f)?\(|"
+    r"breakpoint\(\)|debugger\s*;?\s*$|import pdb\b|pdb\.set_trace\(\))")
+COMMENTED_CODE = re.compile(
+    r"^\s*(#|//)\s*(def |class |if .+:\s*$|for .+:\s*$|while |return\b|import |from \S+ import |"
+    r"const |let |var |function\b|[\w.\[\]]+\s*(=|\+=|-=)\s*\S|[\w.]+\(.*\)\s*;?\s*$|[{}]\s*$)")
+NOT_CODE_COMMENT = re.compile(r"^\s*(#!|#\s*(noqa|type:|pragma|-\*-)|//\s*(eslint|@ts-|nolint))")
+TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|spec|specs|testing)/|(^|/)(test_[^/]*|[^/]*_test\.\w+|"
+                       r"[^/]*\.(test|spec)\.\w+|conftest\.py)$")
 
 
 # ---------------------------------------------------------------- utilities
@@ -173,13 +190,26 @@ def tree_fingerprint(root, limit=5000):
 
 # ---------------------------------------------------------------- checks
 
-def scan_unfinished(added, scans=ALL_SCANS):
+def scan_unfinished(added, scans=ALL_SCANS, leftovers=True):
     findings = []
     prev = {}
+    comment_run = {}  # path -> (first line of the current run of commented-out code, length)
     for path, text in added:
         if Path(path).suffix.lower() in TEXT_EXTS_SKIPPED_FOR_SCAN:
             continue
         stripped = text.strip()
+        if leftovers:
+            if COMMENTED_CODE.match(text) and not NOT_CODE_COMMENT.match(text):
+                first, n = comment_run.get(path, (stripped, 0))
+                comment_run[path] = (first, n + 1)
+                if n + 1 == 2:  # two or more consecutive lines: a block, reported once
+                    findings.append((path, "commented-out code", first[:160]))
+            else:
+                comment_run.pop(path, None)
+            if DEBUG_PRINT.match(text) and not TEST_PATH.search(path):
+                findings.append((path, "debug output left in", stripped[:160]))
+                prev[path] = text
+                continue
         if ("swallowed error" in scans and PASS_ONLY.match(text)
                 and prev.get(path) and EXCEPT_ONLY.match(prev[path])):
             findings.append((path, "swallowed error", prev[path].strip() + " / " + stripped))
@@ -192,17 +222,26 @@ def scan_unfinished(added, scans=ALL_SCANS):
 
 
 def parse_contract(text):
-    goal, commands = "", []
+    """Sections of .ndt/contract.md: goal, criteria, options, chosen, verify commands."""
+    c = {"goal": "", "criteria": [], "options": [], "chosen": "", "has_options": False, "commands": []}
     section, in_block, fence = None, False, ""
     for line in text.splitlines():
         s = line.strip()
         if not in_block and s.startswith("#"):
-            heading = s.lstrip("#").strip().lower()
-            section = heading
+            section = s.lstrip("#").strip().lower()
+            if section in ("options", "opzioni"):
+                c["has_options"] = True
             continue
-        if section == "goal" and not goal and s:
-            goal = s
-        if section == "verify":
+        if section == "goal" and not c["goal"] and s:
+            c["goal"] = s
+        elif section in ("criteria", "criteri") and re.match(r"^[-*+]\s+", s):
+            c["criteria"].append(re.sub(r"^[-*+]\s+(\[[ xX]\]\s*)?", "", s))
+        elif section in ("options", "opzioni"):
+            if re.match(r"^(chosen|scelta)\s*:", s, re.I):
+                c["chosen"] = s
+            elif re.match(r"^[-*+]\s+", s):
+                c["options"].append(s)
+        elif section == "verify":
             if not in_block and (s.startswith("```") or s.startswith("~~~")):
                 in_block, fence = True, s[:3]
                 continue
@@ -211,8 +250,32 @@ def parse_contract(text):
                 section = "verify-done"
                 continue
             if in_block and s and not s.startswith("#"):
-                commands.append(s)
-    return goal, commands
+                c["commands"].append(s)
+    return c
+
+
+SMALLEST = re.compile(r"smallest|minimal|minimum|più piccola|minima|minimo", re.I)
+
+
+def options_problems(c):
+    """What a design contract's ## Options section is missing (rule 4)."""
+    if not c["has_options"]:
+        return ["there is no `## Options` section"]
+    problems = []
+    if len(c["options"]) < 3:
+        problems.append(f"it lists {len(c['options'])} option(s); at least 3 are needed")
+    incomplete = [o for o in c["options"]
+                  if not (re.search(r"\b(cost|costo)\b", o, re.I) and re.search(r"\b(risk|rischio)\b", o, re.I))]
+    if incomplete:
+        problems.append("these options lack a cost or a risk: " + "; ".join(f"`{o[:80]}`" for o in incomplete[:3]))
+    if c["options"] and not any(SMALLEST.search(o) for o in c["options"]):
+        problems.append("none of them is marked as the smallest, e.g. `- A (smallest): …`")
+    chosen = re.sub(r"^(chosen|scelta)\s*:\s*", "", c["chosen"], flags=re.I)
+    if not chosen:
+        problems.append("there is no `Chosen: <option> — <reason>` line")
+    elif len(chosen.split()) < 4:
+        problems.append("`Chosen:` gives no reason")
+    return problems
 
 
 def run_verify(root, commands, timeout=300, budget=840):
@@ -327,6 +390,53 @@ def fail(s, reasons, kinds, cmd, code, output, max_attempts, unchanged=False):
     return None
 
 
+ANSWER_BLOCKS_PER_TURN = 3  # loop guard: replies are checked once each, and at most this many per turn
+
+
+def answer_store_path(sid):
+    return ndt_home() / "answers" / f"{sha(str(sid))[:24]}.json"
+
+
+def check_final_answer(event, sid, criteria, cfg):
+    """Rule 3: the final reply must not leave defects. Returns (reason or None, kinds)."""
+    if not cfg["answer_check"]:
+        return None, []
+    text, _source = ndt_answer.final_message(event)
+    if text is None:
+        return None, ["answer-check-skipped"]  # no reply text from this agent: skipped, never guessed
+    path = answer_store_path(sid)
+    try:
+        store = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        store = {"acked": [], "turn_blocks": 0}
+    if not event.get("stop_hook_active"):
+        store["turn_blocks"] = 0
+    key = sha(text)
+    if key in store.get("acked", []):
+        return None, ["answer-seen"]
+    found = ndt_answer.check_answer(text, criteria)
+    if not found:
+        return None, []
+    store["acked"] = (store.get("acked", []) + [key])[-200:]
+    capped = store.get("turn_blocks", 0) >= ANSWER_BLOCKS_PER_TURN
+    if not capped:
+        store["turn_blocks"] = store.get("turn_blocks", 0) + 1
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(store), encoding="utf-8")
+    except OSError:
+        pass
+    if capped:
+        return None, ["answer-cap"]
+    shown = "\n".join(f"- {problem}" for _, problem in found[:MAX_FINDINGS_SHOWN])
+    reason = ("Your final reply doesn't read as complete work:\n" + shown + "\n" + ndt_answer.ANSWER_HELP)
+    return reason, sorted({k for k, _ in found})
+
+
+def has_commits(git_root):
+    return run(["git", "rev-parse", "--verify", "-q", "HEAD"], git_root)[0] == 0
+
+
 def decide(event):
     cwd = Path(event.get("cwd") or os.getcwd())
     git_root = repo_root(cwd)
@@ -336,22 +446,40 @@ def decide(event):
     if not cfg["enabled"]:
         return {}, {"event": "off", "_log": cfg["log"]}
 
+    sid = str(event.get("session_id") or "default")
     contract_path = ndt_dir / "contract.md"
     contract = contract_path.read_text(encoding="utf-8", errors="replace") if contract_path.exists() else None
+    c = parse_contract(contract) if contract is not None else None
     changes = collect_changes(git_root) if git_root else None
-    sid = str(event.get("session_id") or "default")
+    reasons, kinds, system_message = [], [], None
 
-    # Nothing changed since this session started: there is no work of this session to judge.
     baseline = load_baseline(sid, root)
+    # The contract's criteria apply to this reply only if the contract was written in this session.
+    criteria_current = False
+    if c is not None:
+        try:
+            started = baseline_path(sid, root).stat().st_mtime if baseline else 0
+            criteria_current = contract_path.stat().st_mtime >= started - 1
+        except OSError:
+            criteria_current = baseline is None
+
+    # Rule 3: the final reply, checked on every stop, everyday work and questions included.
+    answer_reason, answer_kinds = check_final_answer(event, sid, c["criteria"] if criteria_current else [], cfg)
+    kinds += answer_kinds
+    if answer_reason:
+        reasons.append(answer_reason)
+
+    # Nothing changed in this session: no work to judge beyond the reply.
+    idle = False
     if baseline:
         current = changes["fingerprint"] if changes else tree_fingerprint(root)
-        if current == baseline.get("fingerprint"):
-            return {}, {"event": "idle", "_log": cfg["log"]}
+        idle = current == baseline.get("fingerprint")
     else:
         baseline = {"fingerprint": None, "changed_lines": 0, "findings": []}
-
     if contract is None and (changes is None or changes["changed_lines"] == 0):
-        return {}, {"event": "idle", "_log": cfg["log"]}
+        idle = True
+    if idle:
+        return finish(reasons, kinds, None, root, changes, {}, cfg, idle=True)
 
     state = load_state(ndt_dir / "state.json")
     s = state.setdefault("sessions", {}).setdefault(sid, {})
@@ -359,11 +487,9 @@ def decide(event):
     if not event.get("stop_hook_active"):
         s["attempts"] = 0  # a fresh turn, not a continuation forced by this gate
 
-    reasons, kinds, system_message = [], [], None
-
-    # 1. Unfinished work in the lines added.
+    # 1. Unfinished work and leftovers in the lines added this session.
     if changes:
-        findings = scan_unfinished(changes["added"], cfg["scans"])
+        findings = scan_unfinished(changes["added"], cfg["scans"], cfg["leftovers"])
         acked = set(s.get("ack", [])) | set(baseline.get("findings", []))
         new = [f for f in findings if sha(*f) not in acked]
         if new:
@@ -371,36 +497,68 @@ def decide(event):
             shown = "\n".join(f"- {p} — {label}: `{line}`" for p, label, line in new[:MAX_FINDINGS_SHOWN])
             more = f"\n- …and {len(new) - MAX_FINDINGS_SHOWN} more" if len(new) > MAX_FINDINGS_SHOWN else ""
             reasons.append(
-                "Possible unfinished or papered-over work in the lines you added:\n"
+                "Possible unfinished work or leftovers in the lines you added:\n"
                 f"{shown}{more}\n"
-                "For each one: finish it properly now. If it genuinely belongs outside this task, "
-                "keep it and list it under **Open** with the reason.")
+                "Finish or remove each one now. If a flagged line is intended (for example a command-line "
+                "tool's real output), keep it: each line is raised only once. If it is a problem outside "
+                "this task, put it under **Open** as `Out of scope: <what> — <why>`.")
             kinds.append("unfinished")
 
-    # 2. A sizeable change with no definition of done.
+    # 2. Design work: a contract, and (rule 4) real options in it.
     session_lines = changes["changed_lines"] - baseline.get("changed_lines", 0) if changes else 0
-    if changes and contract is None and session_lines >= cfg["contract_threshold"] and not s.get("nudged"):
+    new_repo = bool(git_root) and not has_commits(git_root)
+    design = cfg["design_options"] and (session_lines >= cfg["contract_threshold"] or new_repo)
+    needs_contract = session_lines >= cfg["contract_threshold"] or design
+    if changes and contract is None and needs_contract and not s.get("nudged"):
         s["nudged"] = True
         detected = detect_checks(root)
-        hint = (" Checks this repository defines: " + ", ".join(f"`{c}`" for c in detected) + "."
+        hint = (" Checks this repository defines: " + ", ".join(f"`{x}`" for x in detected) + "."
                 if detected else "")
+        what = "Goal, Criteria, Options, Verify" if design else "Goal, Criteria, Verify"
+        options = (" This is design work, so the contract needs `## Options`: at least three, the smallest "
+                   "among them, one line each with cost and risk, and `Chosen: <option> — <reason>`."
+                   if design else "")
         reasons.append(
-            f"You changed about {session_lines} lines in this session, "
-            "but there is no definition of done. Write `.ndt/contract.md` (Goal, Criteria, Verify) "
-            f"for this task, run the checks, then finish.{hint} If nothing can be checked automatically, "
+            f"You changed about {session_lines} lines in this session"
+            + (" of a repository with no commits yet" if new_repo else "")
+            + f", but there is no definition of done. Write `.ndt/contract.md` ({what}) for this task, "
+            f"run the checks, then finish.{options}{hint} If nothing can be checked automatically, "
             "leave Verify empty and say under **Proof** how you checked.")
         kinds.append("no-contract")
+    if changes and c is not None and design:
+        problems = options_problems(c)
+        key = sha(*problems) if problems else None
+        if problems and key != s.get("options_flagged"):
+            s["options_flagged"] = key
+            reasons.append(
+                "This is design work, but the contract's options are incomplete: " + "; ".join(problems) + ". "
+                "Compare at least three options, the smallest among them, one line each with cost and risk, "
+                "and write `Chosen: <option> — <why it is the smallest that meets every criterion>`.")
+            kinds.append("no-options")
 
-    # 3. Run the contract's checks.
-    if contract is not None:
-        _, commands = parse_contract(contract)
+    # 3. Rule 5: the project's test suite must be in Verify.
+    if c is not None and cfg["require_tests"]:
+        suites = detect_test_suites(root)
+        if suites and not any(is_test_command(cmd) for cmd in c["commands"]):
+            key = sha(*suites, *c["commands"])
+            if key != s.get("tests_flagged"):
+                s["tests_flagged"] = key
+                reasons.append(
+                    "The Verify block doesn't run this repository's test suite. Add "
+                    + " or ".join(f"`{x}`" for x in suites)
+                    + " (a targeted run of the relevant tests counts), run it, then finish.")
+                kinds.append("no-test-suite")
+
+    # 4. Run the contract's checks.
+    if c is not None:
+        commands = c["commands"]
         last_failed = s.get("last_failed")
         if last_failed and last_failed not in commands and not s.get("weaken_flagged"):
             s["weaken_flagged"] = True
             reasons.append(
                 f"The check that was failing (`{last_failed}`) is no longer in the Verify block. "
                 "If you removed it to get past the failure, put it back and fix the cause. "
-                "If it was genuinely wrong, say why under **Open**.")
+                "If you are sure it is wrong, ask the user under **Open** as `Decision: … — …`.")
             kinds.append("check-removed")
         if commands:
             def fingerprint():
@@ -430,7 +588,12 @@ def decide(event):
 
     if reasons or contract is not None:
         save_state(ndt_dir, state)
-    info = {"event": "block" if reasons else "allow", "kinds": kinds, "repo": root.name,
+    return finish(reasons, kinds, system_message, root, changes, s, cfg)
+
+
+def finish(reasons, kinds, system_message, root, changes, s, cfg, idle=False):
+    event = "block" if reasons else ("idle" if idle else "allow")
+    info = {"event": event, "kinds": kinds, "repo": root.name,
             "changed_lines": changes["changed_lines"] if changes else None,
             "attempts": s.get("attempts", 0), "profile": cfg["profile"], "_log": cfg["log"]}
     if reasons:

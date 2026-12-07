@@ -24,7 +24,7 @@ Typical causes worth considering: wrong assumption about input shape or encoding
 ## 4. Fix the cause
 - Change the code where the wrong behaviour originates, not where it surfaces.
 - These are not fixes: catching and ignoring the error, retrying until it passes, special-casing the failing value, loosening a type or validation, raising a timeout, skipping or editing the test to match the wrong behaviour.
-- If the right fix is large or risky, say so and agree it with the user; a temporary mitigation must be labelled as one under **Open**.
+- If the right fix is large or risky, don't ship a mitigation in its place: stop and put the choice to the user as `Decision: <options> — <why it's their call>`.
 
 ## 5. Prove it and sweep
 - Run the reproducing test (now passing) and the surrounding suite (no regressions).
@@ -33,4 +33,4 @@ Typical causes worth considering: wrong assumption about input shape or encoding
 - Keep the regression test.
 
 ## Output
-**Done**: the cause in one or two sentences, and the fix. **Proof**: failing-then-passing test and the suite result. **Open**: other occurrences you didn't fix, and any mitigation that is not a real fix.
+**Done**: the cause in one or two sentences, and the fix. **Proof**: failing-then-passing test and the suite result. **Open**: `none`, or `Out of scope:` occurrences of the same cause outside the task, each with why it matters.

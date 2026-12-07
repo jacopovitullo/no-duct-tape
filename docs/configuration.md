@@ -10,6 +10,8 @@ You don't need to configure anything: the defaults are the `standard` profile. T
 | "turn it off everywhere" | `ndt off --global` |
 | "make it stricter" / "more relaxed" / "back to normal" | `ndt profile strict` / `relaxed` / `standard` |
 | "give up after 3 failed attempts" | `ndt set max_attempts 3` |
+| "stop checking your final reply" / "stop flagging debug prints" | `ndt set answer_check off` / `ndt set leftovers off` |
+| "don't require options" / "don't require the test suite" | `ndt set design_options off` / `ndt set require_tests off` |
 | "is it on? what's the current contract?" | `ndt status` |
 | "how many times did it stop you this week?" | `ndt stats --days 7` |
 | "which checks does this repo have?" | `ndt checks` |
@@ -24,11 +26,15 @@ The agent never turns the gate off on its own initiative: both the standard and 
 
 ## Profiles
 
-| Profile | Attempts | Contract above | Flags |
-|---|---|---|---|
-| `relaxed` | 3 | 150 changed lines | stubs, skipped tests, swallowed errors |
-| `standard` | 5 | 40 changed lines | all unfinished-work patterns |
-| `strict` | 8 | 10 changed lines | all unfinished-work patterns |
+| Profile | Attempts | Contract above | Options in design work | Test suite in Verify | Unfinished-work patterns |
+|---|---|---|---|---|---|
+| `relaxed` | 3 | 150 changed lines | not required | not required | stubs, skipped tests, swallowed errors |
+| `standard` | 5 | 40 changed lines | required | required | all |
+| `strict` | 8 | 10 changed lines | required | required | all |
+
+Two checks are on in **every** profile and change only with an explicit setting:
+- the final-reply check (`answer_check`);
+- the leftover scan for debug prints and commented-out code (`leftovers`).
 
 ## Settings
 
@@ -38,6 +44,10 @@ The agent never turns the gate off on its own initiative: both the standard and 
 | `profile` | relaxed, standard, strict | standard |
 | `max_attempts` | a number | from the profile |
 | `contract_threshold` | a number of changed lines | from the profile |
+| `design_options` | on / off: design work needs `## Options` in the contract | from the profile |
+| `require_tests` | on / off: the detected test suite must be in Verify | from the profile |
+| `answer_check` | on / off: check the final reply | on, in every profile |
+| `leftovers` | on / off: flag debug prints and commented-out code | on, in every profile |
 | `verify_timeout` | seconds per check | 300 |
 | `verify_budget` | seconds for all checks together | 840 |
 | `log` | on / off | on |

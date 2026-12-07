@@ -7,25 +7,36 @@ Explicit settings override the profile's values. Stdlib only.
 
 import json
 import os
+import re
 from pathlib import Path
 
 ALL_SCANS = ["TODO left in code", "not implemented", "placeholder logic",
              "skipped or focused test", "swallowed error", "check suppressed"]
 
+# design_options: design work needs ## Options in the contract (rule 4).
+# require_tests: a detected test suite must be in Verify (rule 5).
+# answer_check (rule 3) and leftovers (rule 6) are on in every profile; only an
+# explicit setting turns them off.
 PROFILES = {
-    "relaxed": {"max_attempts": 3, "contract_threshold": 150,
+    "relaxed": {"max_attempts": 3, "contract_threshold": 150, "design_options": False, "require_tests": False,
                 "scans": ["not implemented", "skipped or focused test", "swallowed error"]},
-    "standard": {"max_attempts": 5, "contract_threshold": 40, "scans": ALL_SCANS},
-    "strict": {"max_attempts": 8, "contract_threshold": 10, "scans": ALL_SCANS},
+    "standard": {"max_attempts": 5, "contract_threshold": 40, "design_options": True, "require_tests": True,
+                 "scans": ALL_SCANS},
+    "strict": {"max_attempts": 8, "contract_threshold": 10, "design_options": True, "require_tests": True,
+               "scans": ALL_SCANS},
 }
 PROFILE_SUMMARY = {
-    "relaxed": "3 attempts, contract above 150 changed lines, flags only stubs, skipped tests and swallowed errors",
-    "standard": "5 attempts, contract above 40 changed lines, flags all unfinished-work patterns",
-    "strict": "8 attempts, contract above 10 changed lines, flags all unfinished-work patterns",
+    "relaxed": ("3 attempts, contract above 150 changed lines, no options or test-suite requirement, "
+                "flags only stubs, skipped tests and swallowed errors"),
+    "standard": ("5 attempts, contract above 40 changed lines, options required in design work, "
+                 "test suite required in Verify, flags all unfinished-work patterns"),
+    "strict": ("8 attempts, contract above 10 changed lines, options required in design work, "
+               "test suite required in Verify, flags all unfinished-work patterns"),
 }
-DEFAULTS = {"enabled": True, "profile": "standard", "verify_timeout": 300, "verify_budget": 840, "log": True}
+DEFAULTS = {"enabled": True, "profile": "standard", "verify_timeout": 300, "verify_budget": 840, "log": True,
+            "answer_check": True, "leftovers": True}
 INT_KEYS = {"max_attempts", "contract_threshold", "verify_timeout", "verify_budget"}
-BOOL_KEYS = {"enabled", "log"}
+BOOL_KEYS = {"enabled", "log", "answer_check", "leftovers", "design_options", "require_tests"}
 SETTABLE = INT_KEYS | BOOL_KEYS | {"profile"}
 ENV_INTS = {"max_attempts": "NDT_MAX_ATTEMPTS", "contract_threshold": "NDT_CONTRACT_THRESHOLD",
             "verify_timeout": "NDT_VERIFY_TIMEOUT", "verify_budget": "NDT_VERIFY_BUDGET"}
@@ -199,3 +210,26 @@ def detect_checks(root):
             seen.add(c)
             unique.append(c)
     return unique
+
+
+# Commands that run a test suite, as opposed to linters and type checkers.
+TEST_RUNNERS = [
+    re.compile(r"\bpytest\b"),
+    re.compile(r"\b(npm|pnpm|yarn|bun)\s+(run\s+)?test\b"),
+    re.compile(r"\bcargo\s+(test|nextest)\b"),
+    re.compile(r"\bgo\s+test\b"),
+    re.compile(r"\bmvn\b.*\btest\b"),
+    re.compile(r"gradlew\b.*\btest\b"),
+    re.compile(r"\brspec\b"),
+    re.compile(r"\bphpunit\b"),
+    re.compile(r"\bmake\s+test\b"),
+]
+
+
+def is_test_command(command):
+    return any(rx.search(command) for rx in TEST_RUNNERS)
+
+
+def detect_test_suites(root):
+    """The detected checks that run a test suite."""
+    return [c for c in detect_checks(root) if is_test_command(c)]

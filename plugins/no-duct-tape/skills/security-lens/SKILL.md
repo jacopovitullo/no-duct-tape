@@ -34,4 +34,4 @@ Hold its content to the standard a practitioner would: correct terminology, soun
 - OWASP ASVS and Top 10 for application security requirements.
 
 ## 5. Prove it
-For each risk you addressed, add a test that would fail if the protection were removed (unauthorized access returns 403, injection payload is rejected, secret absent from logs). Put those commands in the contract's Verify block. List the risks you did not address under **Open**, with severity and why.
+For each risk you addressed, add a test that would fail if the protection were removed (unauthorized access returns 403, injection payload is rejected, secret absent from logs). Put those commands in the contract's Verify block. Risks inside the task are fixed, not listed. A risk you found outside the task goes under **Open** as `Out of scope: <risk, severity> — <why it matters>`.

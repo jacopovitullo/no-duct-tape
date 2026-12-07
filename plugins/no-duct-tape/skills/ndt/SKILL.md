@@ -14,14 +14,18 @@ Run the script `scripts/ndt.py` in this skill's folder with `python3`, from the 
 | turn it off / on everywhere | `off --global` / `on --global` |
 | make it more relaxed / stricter / back to normal | `profile relaxed` / `profile strict` / `profile standard` (add `--global` for everywhere) |
 | change one setting | `set max_attempts 3`, `set contract_threshold 100`, `set verify_timeout 600`, `set log off` |
+| stop checking the final reply / stop flagging debug prints and commented-out code | `set answer_check off` / `set leftovers off` |
+| stop requiring options in design work / the test suite in Verify | `set design_options off` / `set require_tests off` |
 | undo a setting | `reset max_attempts` |
 | see how often it stopped the agent | `stats`, `stats --days 7`, `stats --here` (this repository only) |
 | know which checks the repository defines | `checks` |
 
 Profiles:
-- **relaxed**: 3 attempts; a contract only above 150 changed lines; flags only stubs, skipped tests and swallowed errors.
-- **standard** (default): 5 attempts; a contract above 40 changed lines; flags all unfinished-work patterns.
-- **strict**: 8 attempts; a contract above 10 changed lines; flags all unfinished-work patterns.
+- **relaxed**: 3 attempts; a contract only above 150 changed lines; no options or test-suite requirement; flags only stubs, skipped tests and swallowed errors.
+- **standard** (default): 5 attempts; a contract above 40 changed lines; options required in design work; test suite required in Verify; flags all unfinished-work patterns.
+- **strict**: 8 attempts; a contract above 10 changed lines; otherwise like standard.
+
+In every profile the final-reply check and the leftover scan stay on; only `set answer_check off` or `set leftovers off` turns them off.
 
 "Here" means the current repository; when the user doesn't say, use the repository. Repository settings override global ones, and environment variables (`NDT_*`) override both; `status` explains why it is on or off. Changes apply from the next time the agent stops; no restart is needed.
 

@@ -12,7 +12,11 @@
 
 Coding agents tend to stop as soon as a task *looks* done. They take the first idea, tape over the symptom, leave a TODO where the hard part was, and close with "there are also these other problems…", which you then pay for in correction rounds.
 
-No Duct Tape makes the agent work like a senior engineer who owns the result. Before starting, it defines what "done" means. On real decisions, it compares options instead of grabbing the first one. It fixes causes, and it can't end its turn until the checks pass.
+No Duct Tape makes the agent deliver **the minimum that completely does what was asked**. The line it draws:
+
+> Leaving out what wasn't asked is correct. Leaving out part of what was asked is a defect: finish it.
+
+On real design decisions it compares options before coding and picks the smallest one that meets every criterion. It fixes causes, not symptoms. And it can't end its turn while a check fails or its reply admits unfinished work.
 
 ## Quick start
 
@@ -31,17 +35,33 @@ Then run `/hooks` in Codex and trust the two No Duct Tape hooks: Codex asks you 
 
 That's it. There's nothing to configure, and you keep working the way you already do. Requires `python3` and `git`, which you almost certainly have. For other agents and manual setups, see [Install](docs/install.md).
 
+## Design work vs everyday work
+
+| | **Design work** | **Everyday work** |
+|---|---|---|
+| What counts | A new project or feature, a choice that's hard to undo, a change over the profile's size threshold, any work in a repository with no commits yet | Fixes, small edits, questions about the code |
+| Contract (`.ndt/contract.md`) | Required: goal, criteria, the commands that prove them | Not required |
+| Options | At least three in the contract, the smallest among them, one line each with cost and risk, and `Chosen:` with the reason | Not required |
+| Test suite in Verify | Required when the repository has one | Required whenever there is a contract |
+| Final reply checked | Yes | Yes, always |
+| Leftovers flagged (TODOs, stubs, debug prints, commented-out code, skipped tests) | Yes | Yes, always |
+
 ## What you'll notice
 
-- **A definition of done first.** On any real task, the agent writes a short contract in `.ndt/contract.md` before coding: goal, criteria, and the commands that prove them. It picks up the checks your repo already defines (`pytest`, `npm test`, `cargo test`, `go test`, `make test`…).
-- **It can't stop on a red check.** When the agent tries to finish, a stop gate runs those commands. If one fails, the agent gets the failing output and goes back to work.
-- **No half-finished work slips through.** The gate catches what the agent added this session: TODOs, stubs, `NotImplementedError`, skipped tests, swallowed errors. The agent must finish them, or explain why under **Open**.
-- **Real options on real decisions.** For new features, design choices and stubborn bugs, built-in skills make it compare alternatives and find the actual cause.
+- **It can't stop on a red check.** When the agent tries to finish, a stop gate runs the contract's checks, including the test suite your repo already defines (`pytest`, `npm test`, `cargo test`, `go test`, `make test`…). If one fails, the agent gets the failing output and goes back to work.
+- **No "done, but…".** Every final reply is checked, in English and Italian, for:
+  - phrases that admit a gap ("for now", "known issue", "could be improved", "as a follow-up", "per ora", "limitazione nota"…);
+  - **Open** items that are really defects;
+  - "skipped" lines about something the contract required.
+
+  Each reply is flagged at most once, and the agent must fix the gap, not reword it.
+- **No leftovers.** The gate checks the lines added this session for TODOs, stubs, `NotImplementedError`, skipped tests, swallowed errors, debug prints outside tests, and commented-out code blocks. These checks are heuristic: they can occasionally flag a legitimate line, and they raise each line only once.
+- **Nothing extra.** No features, options or abstractions nobody asked for. It coexists with minimalist plugins such as ponytail: listing what wasn't asked is fine, but leaving out what was asked is not.
 - **Short, honest replies.** Every task ends with three blocks:
   ```
   Done  — what changed
   Proof — what was run, and the result
-  Open  — what's left or needs your decision
+  Open  — none, or only: Decision: … — why it's your call / Out of scope: … — why it matters
   ```
 
 ## Controls: just ask
@@ -54,13 +74,13 @@ These requests go through the built-in `ndt` skill. You can also call it directl
 
 There are three profiles:
 
-| Profile | Attempts before giving up | Contract required above | Flags |
-|---|---|---|---|
-| `relaxed` | 3 | 150 changed lines | stubs, skipped tests, swallowed errors |
-| `standard` (default) | 5 | 40 changed lines | everything, including TODOs and suppressed checks |
-| `strict` | 8 | 10 changed lines | everything |
+| Profile | Attempts before giving up | Contract required above | Options and test suite required | Unfinished-work patterns |
+|---|---|---|---|---|
+| `relaxed` | 3 | 150 changed lines | no | stubs, skipped tests, swallowed errors |
+| `standard` (default) | 5 | 40 changed lines | yes | all, including TODOs and suppressed checks |
+| `strict` | 8 | 10 changed lines | yes | all |
 
-Every setting can be set per repository or for everywhere. See [Configuration](docs/configuration.md).
+The final-reply check and the leftover scan are on in every profile. Only an explicit "turn off the reply check" or "stop flagging debug prints" turns them off. Every setting can be set per repository or for everywhere. See [Configuration](docs/configuration.md).
 
 ## Skills
 
@@ -81,18 +101,20 @@ The working standard is a page of rules the agent receives at the start of every
 ```mermaid
 flowchart LR
     A[Session starts] --> B[Standard loaded<br/>repo snapshot taken]
-    B --> C[Agent writes the contract<br/>Goal · Criteria · Verify]
+    B -->|design work| C[Contract<br/>Goal · Criteria · Options · Verify]
+    B -->|everyday work| D
     C --> D[Agent works]
     D --> E{Agent tries to stop}
     E --> F[Stop gate]
-    F -->|check fails or<br/>unfinished work| D
+    F -->|failing check, leftovers<br/>or a 'done, but…' reply| D
     F -->|all clear| G[Done · Proof · Open]
 ```
 
 ## Limits
 
 - **The rules are instructions.** They make good behaviour much more likely, not certain. The stop gate is the enforced part, and it is only as strong as the checks in the contract.
-- **The unfinished-work scan is a heuristic.** It raises each line once, and the agent can justify a deliberate TODO.
+- **The scans are heuristics.** Both the leftover scan and the final-reply check can miss things or flag a legitimate line. Each is raised once: an intended `print` in a command-line tool, or a phrase quoted from you, doesn't hold the agent back. Text in quotes and code blocks is never read as a claim.
+- **The reply check needs the agent's final message.** Claude Code and Codex both send it to the hook. If an agent doesn't, the check is skipped and the skip is logged.
 - **Each task takes a bit longer**, because checks run when the agent stops. The bet is that this costs less than the correction rounds it saves. Ask "how many times did you get stopped this week?" to see what it caught.
 - **Codex coverage is partial.** Installation from the marketplace was tested in Codex; full working sessions were tested in Claude Code.
 
