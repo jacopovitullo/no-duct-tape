@@ -1,0 +1,19 @@
+{
+  "name": "no-duct-tape",
+  "version": "0.1.0",
+  "description": "Your agent fixes the root cause, not the symptom: define done first, compare real alternatives, and a stop gate that won't let it finish until the checks pass.",
+  "author": {
+    "name": "Jacopo Vitullo"
+  },
+  "license": "MIT",
+  "keywords": ["quality", "verification", "code-review", "debugging", "design", "hooks"],
+  "skills": "./skills/",
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "No Duct Tape",
+    "shortDescription": "Root-cause fixes, not duct tape: a stop gate and working standard for coding agents.",
+    "developerName": "Jacopo Vitullo",
+    "category": "Productivity",
+    "capabilities": ["Read", "Write"]
+  }
+}

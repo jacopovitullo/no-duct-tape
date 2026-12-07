@@ -1,0 +1,20 @@
+{
+  "name": "no-duct-tape",
+  "interface": {
+    "displayName": "No Duct Tape"
+  },
+  "plugins": [
+    {
+      "name": "no-duct-tape",
+      "source": {
+        "source": "local",
+        "path": "./plugins/no-duct-tape"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

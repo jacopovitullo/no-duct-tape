@@ -1,0 +1,14 @@
+{
+  "name": "no-duct-tape",
+  "description": "No Duct Tape: a professional working standard for coding agents.",
+  "owner": {
+    "name": "Jacopo Vitullo"
+  },
+  "plugins": [
+    {
+      "name": "no-duct-tape",
+      "source": "./plugins/no-duct-tape",
+      "description": "Define done first, compare real alternatives, fix root causes, and gate stopping on passing checks."
+    }
+  ]
+}

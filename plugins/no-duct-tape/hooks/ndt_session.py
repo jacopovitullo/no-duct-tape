@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""No Duct Tape session hook: a SessionStart hook for Claude Code and Codex.
+
+1. Records a snapshot of the repository when the session starts, so the stop
+   gate judges only the work done in this session (see ndt_stop.py).
+2. Prints the working standard (core/STANDARD.md) to stdout, which both tools
+   add to the agent's context. It runs on startup, resume, clear and
+   compaction, so the standard survives long sessions. If the repository has an
+   active contract, its goal is appended so the agent picks the task back up.
+
+With --baseline-only it does step 1 only: for setups where the standard is
+already loaded from AGENTS.md or CLAUDE.md.
+"""
+
+import json
+import os
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+CORE = HERE.parent / "core" / "STANDARD.md"
+sys.path.insert(0, str(HERE))
+import ndt_stop  # noqa: E402  (shared git and snapshot helpers)
+
+
+def main():
+    if os.environ.get("NDT_DISABLE") == "1":
+        return
+    try:
+        raw = sys.stdin.read()
+        event = json.loads(raw) if raw.strip() else {}
+    except (OSError, ValueError):
+        event = {}
+
+    cwd = Path(event.get("cwd") or os.getcwd())
+    root = ndt_stop.repo_root(cwd) or cwd
+    if (root / ".ndt" / "off").exists():
+        return
+
+    try:
+        ndt_stop.record_baseline(event.get("session_id") or "default", cwd)
+    except Exception:  # never break session start over a snapshot
+        pass
+
+    if "--baseline-only" in sys.argv:
+        return
+
+    try:
+        text = CORE.read_text(encoding="utf-8")
+    except OSError:
+        return
+
+    contract = root / ".ndt" / "contract.md"
+    if contract.exists():
+        goal = ""
+        lines = contract.read_text(encoding="utf-8", errors="replace").splitlines()
+        for i, line in enumerate(lines):
+            if line.strip().lower().lstrip("#").strip() == "goal":
+                goal = next((l.strip() for l in lines[i + 1:] if l.strip()), "")
+                break
+        text += ("\n\n## Active contract\n"
+                 f"`.ndt/contract.md` exists. Goal: {goal or '(not stated)'}\n"
+                 "If the user's next request is a different task, overwrite it.")
+
+    sys.stdout.write(text)
+
+
+if __name__ == "__main__":
+    main()
