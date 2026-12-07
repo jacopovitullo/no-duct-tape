@@ -10,6 +10,7 @@
     ndt.py reset KEY [--global]       remove a setting, falling back to the profile
     ndt.py stats [--days N] [--repo NAME | --here]
     ndt.py checks                     verification commands this repository defines
+    ndt.py help                       all commands and settings, with the values in force here
 
 Repository settings live in <repo>/.ndt/config.json (git-ignored), global ones in
 ~/.ndt/config.json. Environment variables still override both.
@@ -51,6 +52,50 @@ KIND_LABELS = {
     "verified": "checks ran and passed",
     "gave-up": "still failing after the attempt cap",
 }
+
+
+SETTING_HELP = {
+    "enabled": "the whole plugin, on or off",
+    "profile": "relaxed, standard or strict: the preset the other settings start from",
+    "max_attempts": "how many times a failing check sends the agent back before it is let go",
+    "contract_threshold": "changed lines above which a task needs `.ndt/contract.md`",
+    "design_options": "design work must compare at least three options in the contract",
+    "require_tests": "the repository's test suite must be in the Verify block",
+    "require_ticked": "every contract criterion must be ticked before the agent replies",
+    "answer_check": "check the final reply for defects passed off as done",
+    "leftovers": "flag debug output and commented-out code in the lines added",
+    "verify_timeout": "seconds one check may take",
+    "verify_budget": "seconds all the checks together may take",
+    "log": "record what the gate did, in ~/.ndt/events.jsonl",
+}
+COMMAND_HELP = [
+    ("status", "what is active here: profile, settings, contract, last check"),
+    ("on | off [--global]", "turn it on or off for this repository, or everywhere"),
+    ("profile relaxed|standard|strict [--global]", "switch preset"),
+    ("set KEY VALUE [--global]", "change one setting (see below)"),
+    ("reset KEY [--global]", "drop a setting and go back to the profile's value"),
+    ("stats [--days N] [--repo NAME | --here]", "how often it stopped the agent, and why"),
+    ("checks", "the verification commands this repository defines"),
+    ("help", "this page"),
+]
+
+
+def cmd_help(args, root):
+    s = lib.load_settings(root)
+    print("No Duct Tape — control commands\n")
+    for usage, text in COMMAND_HELP:
+        print(f"  {usage:<44} {text}")
+    print("\nSettings, with the value in force in "
+          f"{root.name} (numbers take a number, the rest on or off):\n")
+    for key in ("enabled", "profile", "max_attempts", "contract_threshold", "design_options",
+                "require_tests", "require_ticked", "answer_check", "leftovers",
+                "verify_timeout", "verify_budget", "log"):
+        value = s[key]
+        shown = "on" if value is True else "off" if value is False else value
+        print(f"  {key:<20} {str(shown):<10} {SETTING_HELP[key]}")
+    print("\nSettings for this repository live in .ndt/config.json (git-ignored), global ones in "
+          "~/.ndt/config.json.\nYou can also just ask the agent: \"make no duct tape stricter\", "
+          "\"turn it off here\", \"how many times did it stop you this week?\".")
 
 
 def repo_root():
@@ -207,30 +252,34 @@ def cmd_checks(args, root):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Control No Duct Tape.")
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    ap = argparse.ArgumentParser(description="Control No Duct Tape. Run `help` for commands and settings.")
+    sub = ap.add_subparsers(dest="cmd")
     glob = argparse.ArgumentParser(add_help=False)
     glob.add_argument("--global", dest="global_", action="store_true", help="apply everywhere, not only this repo")
 
-    sub.add_parser("status")
-    sub.add_parser("on", parents=[glob])
-    sub.add_parser("off", parents=[glob])
-    p = sub.add_parser("profile", parents=[glob])
+    sub.add_parser("status", help="what is active here")
+    sub.add_parser("on", parents=[glob], help="turn it on")
+    sub.add_parser("off", parents=[glob], help="turn it off")
+    sub.add_parser("help", help="all commands and settings")
+    p = sub.add_parser("profile", parents=[glob], help="switch preset")
     p.add_argument("name", choices=list(lib.PROFILES))
-    p = sub.add_parser("set", parents=[glob])
-    p.add_argument("key")
+    p = sub.add_parser("set", parents=[glob], help="change one setting")
+    p.add_argument("key", help=", ".join(sorted(lib.SETTABLE)))
     p.add_argument("value")
-    p = sub.add_parser("reset", parents=[glob])
+    p = sub.add_parser("reset", parents=[glob], help="go back to the profile's value")
     p.add_argument("key")
-    p = sub.add_parser("stats")
+    p = sub.add_parser("stats", help="how often it stopped the agent, and why")
     p.add_argument("--days", type=float)
     group = p.add_mutually_exclusive_group()
     group.add_argument("--repo")
     group.add_argument("--here", action="store_true")
-    sub.add_parser("checks")
+    sub.add_parser("checks", help="checks this repository defines")
 
     args = ap.parse_args()
     root = repo_root()
+    if not args.cmd:
+        cmd_help(args, root)
+        return
     {
         "status": cmd_status,
         "on": lambda a, r: cmd_toggle(a, r, True),
@@ -240,6 +289,7 @@ def main():
         "reset": cmd_reset,
         "stats": cmd_stats,
         "checks": cmd_checks,
+        "help": cmd_help,
     }[args.cmd](args, root)
 
 
