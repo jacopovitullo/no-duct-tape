@@ -1,4 +1,4 @@
-"""Tests for install.py and tools/stats.py, using a throwaway HOME."""
+"""Tests for install.py, using a throwaway HOME."""
 
 import json
 import os
@@ -11,8 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 INSTALL = ROOT / "install.py"
-STATS = ROOT / "plugins" / "no-duct-tape" / "tools" / "stats.py"
-SKILLS = ["root-cause", "design-first", "adversarial-review", "security-lens"]
+SKILLS = ["root-cause", "design-first", "adversarial-review", "security-lens", "ndt"]
 
 
 class InstallTests(unittest.TestCase):
@@ -88,6 +87,17 @@ class InstallTests(unittest.TestCase):
                            capture_output=True, text=True, env=self.env)
         self.assertEqual(json.loads(p.stdout), {})
 
+    def test_installed_control_script_finds_the_hooks(self):
+        self.run_install("codex")
+        script = self.home / ".agents" / "skills" / "ndt" / "scripts" / "ndt.py"
+        repo = self.home / "proj"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+        p = subprocess.run([sys.executable, str(script), "off"], cwd=repo, capture_output=True,
+                           text=True, env=self.env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("turned off in proj", p.stdout)
+
     def test_agents_md_target(self):
         target = self.home / "proj" / "AGENTS.md"
         self.run_install("agents-md", str(target))
@@ -99,26 +109,6 @@ class InstallTests(unittest.TestCase):
         out = self.run_install("codex", "--dry-run")
         self.assertIn("[dry-run]", out)
         self.assertEqual(list(self.home.iterdir()), [])
-
-
-class StatsTests(unittest.TestCase):
-    def test_summary(self):
-        home = Path(tempfile.mkdtemp(prefix="ndt-stats-"))
-        try:
-            events = [
-                {"ts": "2026-12-01T10:00:00", "event": "block", "kinds": ["unfinished"], "repo": "api"},
-                {"ts": "2026-12-01T10:05:00", "event": "allow", "kinds": ["verified"], "repo": "api"},
-                {"ts": "2026-12-01T10:06:00", "event": "idle"},
-            ]
-            (home / "events.jsonl").write_text("\n".join(json.dumps(e) for e in events) + "\n")
-            p = subprocess.run([sys.executable, str(STATS)], capture_output=True, text=True,
-                               env=dict(os.environ, NDT_HOME=str(home)))
-            self.assertEqual(p.returncode, 0, p.stderr)
-            self.assertIn("Stops evaluated with work in progress: 2", p.stdout)
-            self.assertIn("Stops blocked (agent sent back to work): 1", p.stdout)
-            self.assertIn("unfinished work caught", p.stdout)
-        finally:
-            shutil.rmtree(home, ignore_errors=True)
 
 
 if __name__ == "__main__":

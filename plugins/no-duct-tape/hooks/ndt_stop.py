@@ -24,6 +24,9 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ndt_lib import ALL_SCANS, detect_checks, ensure_ndt_dir, load_settings, ndt_home  # noqa: E402
+
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 TEXT_EXTS_SKIPPED_FOR_SCAN = {".md", ".markdown", ".txt", ".rst", ".adoc", ".lock", ".svg"}
 MAX_UNTRACKED_BYTES = 1_000_000
@@ -31,18 +34,6 @@ TAIL_LINES = 60
 TAIL_CHARS = 4000
 MAX_FINDINGS_SHOWN = 12
 
-
-def env_int(name, default):
-    try:
-        return int(os.environ.get(name, default))
-    except ValueError:
-        return default
-
-
-MAX_ATTEMPTS = env_int("NDT_MAX_ATTEMPTS", 5)
-CONTRACT_THRESHOLD = env_int("NDT_CONTRACT_THRESHOLD", 40)
-VERIFY_TIMEOUT = env_int("NDT_VERIFY_TIMEOUT", 300)
-VERIFY_BUDGET = env_int("NDT_VERIFY_BUDGET", 840)
 
 # Signs of unfinished or papered-over work, checked on added lines only.
 PATTERNS = [
@@ -86,12 +77,8 @@ def sha(*parts):
     return h.hexdigest()
 
 
-def ndt_home():
-    return Path(os.environ.get("NDT_HOME") or Path.home() / ".ndt")
-
-
-def log_event(event):
-    if os.environ.get("NDT_LOG", "1") == "0":
+def log_event(event, enabled=True):
+    if not enabled:
         return
     try:
         home = ndt_home()
@@ -186,18 +173,19 @@ def tree_fingerprint(root, limit=5000):
 
 # ---------------------------------------------------------------- checks
 
-def scan_unfinished(added):
+def scan_unfinished(added, scans=ALL_SCANS):
     findings = []
     prev = {}
     for path, text in added:
         if Path(path).suffix.lower() in TEXT_EXTS_SKIPPED_FOR_SCAN:
             continue
         stripped = text.strip()
-        if PASS_ONLY.match(text) and prev.get(path) and EXCEPT_ONLY.match(prev[path]):
+        if ("swallowed error" in scans and PASS_ONLY.match(text)
+                and prev.get(path) and EXCEPT_ONLY.match(prev[path])):
             findings.append((path, "swallowed error", prev[path].strip() + " / " + stripped))
         prev[path] = text
         for label, rx in PATTERNS:
-            if rx.search(text):
+            if label in scans and rx.search(text):
                 findings.append((path, label, stripped[:160]))
                 break
     return findings
@@ -227,16 +215,16 @@ def parse_contract(text):
     return goal, commands
 
 
-def run_verify(root, commands):
+def run_verify(root, commands, timeout=300, budget=840):
     started = time.time()
     for cmd in commands:
-        remaining = VERIFY_BUDGET - (time.time() - started)
+        remaining = budget - (time.time() - started)
         if remaining <= 5:
             return False, cmd, "timeout", "Verification exceeded its time budget. Use faster, targeted checks in the Verify block."
         env = dict(os.environ, NDT_VERIFY="1")
         try:
             p = subprocess.run(cmd, shell=True, cwd=root, env=env, stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, timeout=min(VERIFY_TIMEOUT, remaining))
+                               stderr=subprocess.STDOUT, timeout=min(timeout, remaining))
         except subprocess.TimeoutExpired as e:
             out = (e.output or b"").decode("utf-8", "replace")
             return False, cmd, "timeout", tail(out) or "(no output before timeout)"
@@ -263,10 +251,7 @@ def load_state(path):
 
 
 def save_state(ndt_dir, state):
-    ndt_dir.mkdir(parents=True, exist_ok=True)
-    ignore = ndt_dir / ".gitignore"
-    if not ignore.exists():
-        ignore.write_text("*\n", encoding="utf-8")
+    ensure_ndt_dir(ndt_dir.parent)
     sessions = state.get("sessions", {})
     if len(sessions) > 20:
         keep = sorted(sessions.items(), key=lambda kv: kv[1].get("touched", 0))[-20:]
@@ -322,18 +307,18 @@ def load_baseline(session_id, root):
 
 # ---------------------------------------------------------------- main
 
-def fail(s, reasons, kinds, cmd, code, output, unchanged=False):
+def fail(s, reasons, kinds, cmd, code, output, max_attempts, unchanged=False):
     """Record a failed check; send the agent back or, past the cap, let it stop."""
     s["attempts"] = s.get("attempts", 0) + 1
     s["last_failed"] = cmd
-    if s["attempts"] > MAX_ATTEMPTS:
+    if s["attempts"] > max_attempts:
         kinds.append("gave-up")
-        return (f"No Duct Tape: `{cmd}` still fails after {MAX_ATTEMPTS} attempts; "
+        return (f"No Duct Tape: `{cmd}` still fails after {max_attempts} attempts; "
                 "letting the agent stop so you can decide.")
     lead = ("Nothing has changed since this check failed, so it still fails"
             if unchanged else "Verification failed")
     reasons.append(
-        f"{lead} (attempt {s['attempts']}/{MAX_ATTEMPTS}).\n"
+        f"{lead} (attempt {s['attempts']}/{max_attempts}).\n"
         f"Command: `{cmd}` (exit {code})\n"
         f"Last lines of output:\n```\n{output}\n```\n"
         "Find and fix the root cause, then finish. Do not skip, delete or loosen tests, "
@@ -343,15 +328,13 @@ def fail(s, reasons, kinds, cmd, code, output, unchanged=False):
 
 
 def decide(event):
-    if os.environ.get("NDT_DISABLE") == "1":
-        return {}, {"event": "disabled"}
-
     cwd = Path(event.get("cwd") or os.getcwd())
     git_root = repo_root(cwd)
     root = git_root or cwd
     ndt_dir = root / ".ndt"
-    if (ndt_dir / "off").exists():
-        return {}, {"event": "off"}
+    cfg = load_settings(root)
+    if not cfg["enabled"]:
+        return {}, {"event": "off", "_log": cfg["log"]}
 
     contract_path = ndt_dir / "contract.md"
     contract = contract_path.read_text(encoding="utf-8", errors="replace") if contract_path.exists() else None
@@ -363,12 +346,12 @@ def decide(event):
     if baseline:
         current = changes["fingerprint"] if changes else tree_fingerprint(root)
         if current == baseline.get("fingerprint"):
-            return {}, {"event": "idle"}
+            return {}, {"event": "idle", "_log": cfg["log"]}
     else:
         baseline = {"fingerprint": None, "changed_lines": 0, "findings": []}
 
     if contract is None and (changes is None or changes["changed_lines"] == 0):
-        return {}, {"event": "idle"}
+        return {}, {"event": "idle", "_log": cfg["log"]}
 
     state = load_state(ndt_dir / "state.json")
     s = state.setdefault("sessions", {}).setdefault(sid, {})
@@ -380,7 +363,7 @@ def decide(event):
 
     # 1. Unfinished work in the lines added.
     if changes:
-        findings = scan_unfinished(changes["added"])
+        findings = scan_unfinished(changes["added"], cfg["scans"])
         acked = set(s.get("ack", [])) | set(baseline.get("findings", []))
         new = [f for f in findings if sha(*f) not in acked]
         if new:
@@ -396,12 +379,15 @@ def decide(event):
 
     # 2. A sizeable change with no definition of done.
     session_lines = changes["changed_lines"] - baseline.get("changed_lines", 0) if changes else 0
-    if changes and contract is None and session_lines >= CONTRACT_THRESHOLD and not s.get("nudged"):
+    if changes and contract is None and session_lines >= cfg["contract_threshold"] and not s.get("nudged"):
         s["nudged"] = True
+        detected = detect_checks(root)
+        hint = (" Checks this repository defines: " + ", ".join(f"`{c}`" for c in detected) + "."
+                if detected else "")
         reasons.append(
             f"You changed about {session_lines} lines in this session, "
             "but there is no definition of done. Write `.ndt/contract.md` (Goal, Criteria, Verify) "
-            "for this task, run the checks, then finish. If nothing can be checked automatically, "
+            f"for this task, run the checks, then finish.{hint} If nothing can be checked automatically, "
             "leave Verify empty and say under **Proof** how you checked.")
         kinds.append("no-contract")
 
@@ -427,11 +413,11 @@ def decide(event):
                     kinds.append("verified-cached")
                 elif event.get("stop_hook_active"):
                     failure = (s.get("last_failed"), s.get("last_code"), s.get("last_output", ""))
-                    system_message = fail(s, reasons, kinds, *failure, unchanged=True)
+                    system_message = fail(s, reasons, kinds, *failure, cfg["max_attempts"], unchanged=True)
                 else:
                     kinds.append("known-failure")  # already reported; don't hold a new, unrelated turn
             else:
-                ok, cmd, code, output = run_verify(root, commands)
+                ok, cmd, code, output = run_verify(root, commands, cfg["verify_timeout"], cfg["verify_budget"])
                 if ok:
                     s.update(attempts=0, last_failed=None, weaken_flagged=False, last_run_ok=True)
                     if git_root:
@@ -440,13 +426,13 @@ def decide(event):
                     kinds.append("verified")
                 else:
                     s.update(last_run_ok=False, last_run_fp=fp, last_code=code, last_output=output)
-                    system_message = fail(s, reasons, kinds, cmd, code, output)
+                    system_message = fail(s, reasons, kinds, cmd, code, output, cfg["max_attempts"])
 
     if reasons or contract is not None:
         save_state(ndt_dir, state)
     info = {"event": "block" if reasons else "allow", "kinds": kinds, "repo": root.name,
             "changed_lines": changes["changed_lines"] if changes else None,
-            "attempts": s.get("attempts", 0)}
+            "attempts": s.get("attempts", 0), "profile": cfg["profile"], "_log": cfg["log"]}
     if reasons:
         body = "\n\n".join(f"{i}. {r}" for i, r in enumerate(reasons, 1)) if len(reasons) > 1 else reasons[0]
         return {"decision": "block", "reason": "No Duct Tape stop gate — not done yet.\n\n" + body}, info
@@ -463,7 +449,7 @@ def main():
         decision, info = decide(event)
     except Exception as e:  # fail open: never trap the agent because of a bug here
         decision, info = {}, {"event": "error", "error": f"{type(e).__name__}: {e}"}
-    log_event(info)
+    log_event(info, info.pop("_log", True))
     emit(decision)
 
 

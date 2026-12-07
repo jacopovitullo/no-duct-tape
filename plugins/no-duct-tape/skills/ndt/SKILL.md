@@ -1,0 +1,28 @@
+---
+name: ndt
+description: Control No Duct Tape, the stop gate and working standard. Use when the user wants to turn it on or off (here or everywhere), make it stricter or more relaxed, change a setting, see whether it is active, see how often it stopped the agent, or see which checks the repository defines.
+---
+
+# No Duct Tape controls
+
+Run the script `scripts/ndt.py` in this skill's folder with `python3`, from the user's repository. Map the request to one command, run it, and report the result in one or two sentences in the user's language. Don't run anything else.
+
+| The user wants to… | Command |
+|---|---|
+| know if it's on, which profile, the active contract, the last check | `status` |
+| turn it off / on in this repository | `off` / `on` |
+| turn it off / on everywhere | `off --global` / `on --global` |
+| make it more relaxed / stricter / back to normal | `profile relaxed` / `profile strict` / `profile standard` (add `--global` for everywhere) |
+| change one setting | `set max_attempts 3`, `set contract_threshold 100`, `set verify_timeout 600`, `set log off` |
+| undo a setting | `reset max_attempts` |
+| see how often it stopped the agent | `stats`, `stats --days 7`, `stats --here` (this repository only) |
+| know which checks the repository defines | `checks` |
+
+Profiles:
+- **relaxed**: 3 attempts; a contract only above 150 changed lines; flags only stubs, skipped tests and swallowed errors.
+- **standard** (default): 5 attempts; a contract above 40 changed lines; flags all unfinished-work patterns.
+- **strict**: 8 attempts; a contract above 10 changed lines; flags all unfinished-work patterns.
+
+"Here" means the current repository; when the user doesn't say, use the repository. Repository settings override global ones, and environment variables (`NDT_*`) override both; `status` explains why it is on or off. Changes apply from the next time the agent stops; no restart is needed.
+
+Turning the gate off is the user's decision. Do it when they ask, and never on your own initiative to get past a failing check.

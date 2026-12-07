@@ -25,6 +25,7 @@ For any non-trivial decision (design, data model, library, fix strategy):
 - Problems you find inside the task's scope: fix them now. They are not "remaining issues".
 - Problems outside the scope: name each once under **Open** with why it matters. Don't ignore them, and don't widen the scope without saying so.
 - Never deliver: TODOs, placeholders, stubs or `NotImplemented` presented as done work; tests skipped, deleted or loosened to get a green run; mocks where the task needed the real thing; "done" without having run the check.
+- Never turn off, loosen or work around the stop gate yourself. Only the user decides that.
 
 ## 5. Evidence over assertion
 - "Works", "fixed", "faster", "secure" must rest on something you ran or read in this session. Otherwise write "not verified".

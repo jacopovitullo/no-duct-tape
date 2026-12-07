@@ -6,7 +6,8 @@
 2. Prints the working standard (core/STANDARD.md) to stdout, which both tools
    add to the agent's context. It runs on startup, resume, clear and
    compaction, so the standard survives long sessions. If the repository has an
-   active contract, its goal is appended so the agent picks the task back up.
+   active contract, its goal is appended so the agent picks the task back up;
+   otherwise the checks the repository defines (tests, lint) are suggested.
 
 With --baseline-only it does step 1 only: for setups where the standard is
 already loaded from AGENTS.md or CLAUDE.md.
@@ -21,11 +22,10 @@ HERE = Path(__file__).resolve().parent
 CORE = HERE.parent / "core" / "STANDARD.md"
 sys.path.insert(0, str(HERE))
 import ndt_stop  # noqa: E402  (shared git and snapshot helpers)
+from ndt_lib import detect_checks, load_settings  # noqa: E402
 
 
 def main():
-    if os.environ.get("NDT_DISABLE") == "1":
-        return
     try:
         raw = sys.stdin.read()
         event = json.loads(raw) if raw.strip() else {}
@@ -34,7 +34,7 @@ def main():
 
     cwd = Path(event.get("cwd") or os.getcwd())
     root = ndt_stop.repo_root(cwd) or cwd
-    if (root / ".ndt" / "off").exists():
+    if not load_settings(root)["enabled"]:
         return
 
     try:
@@ -61,6 +61,16 @@ def main():
         text += ("\n\n## Active contract\n"
                  f"`.ndt/contract.md` exists. Goal: {goal or '(not stated)'}\n"
                  "If the user's next request is a different task, overwrite it.")
+    else:
+        try:
+            checks = detect_checks(root)
+        except OSError:
+            checks = []
+        if checks:
+            text += ("\n\n## This repository\n"
+                     "Checks it defines, for the Verify block: "
+                     + ", ".join(f"`{c}`" for c in checks)
+                     + ". Use the ones relevant to the task; add targeted ones where they are missing.")
 
     sys.stdout.write(text)
 
