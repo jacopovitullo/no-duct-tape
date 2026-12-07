@@ -8,20 +8,47 @@ No Duct Tape has three parts:
 
 ## The working standard
 
-[`core/STANDARD.md`](../plugins/no-duct-tape/core/STANDARD.md) is about 700 words. A `SessionStart` hook loads it when a session starts, after `/clear` and after each compaction, so it doesn't fade in long sessions. It tells the agent to:
+[`core/STANDARD.md`](../plugins/no-duct-tape/core/STANDARD.md) is about 550 words. A `SessionStart` hook loads it when a session starts, after `/clear` and after each compaction, so it doesn't fade in long sessions. It is built around one line:
 
-1. **Define done before starting:** the real goal, observable criteria, and the commands that prove them.
-2. **Not stop at the first idea:** at least two real options for any non-trivial decision, and the simplest one that fully works.
-3. **Fix causes, not symptoms:** reproduce, form hypotheses, fix the origin, then look for the same bug elsewhere.
-4. **Finish the job:** fix in-scope problems instead of listing them. No TODOs, stubs, skipped tests or mocks delivered as done work. Never turn off the gate itself.
-5. **Back claims with evidence:** "works" must rest on something that was run; when unsure, give a confidence level.
-6. **Reply briefly:** in your language, ending with **Done / Proof / Open**.
+> **Leaving out what wasn't asked is correct. Leaving out part of what was asked is a defect: finish it.**
 
-At session start, the agent is also told which checks the repository defines, such as `npm test` or `pytest`, so it can write the contract straight away.
+It tells the agent to:
+
+1. **Do the minimum.** Add nothing that wasn't asked for: no extra features, options, abstractions or configuration "for later". Among the options that meet every criterion, the smallest wins. This rule is the plugin's own, so it doesn't depend on any other plugin.
+2. **Know what done means.**
+   - Design work needs a contract with options.
+   - Everyday work needs neither, but it must still be complete.
+3. **Fix causes, not symptoms:** reproduce the problem, form hypotheses, and fix it where it originates.
+4. **Be complete:** no TODOs, stubs, debug prints, commented-out code, skipped tests or mocks delivered as done work. A defect in its own work is fixed, never parked under **Open**. It never turns off the gate itself.
+5. **Back claims with evidence:** "works" must rest on something that was run in this session.
+6. **Reply briefly**, ending with **Done / Proof / Open**. **Open** is either `none`, or only these two kinds of item:
+   - `Decision: <what> — <why it's the user's call>`
+   - `Out of scope: <problem found outside the task> — <why it matters>`
+
+Nothing asks the agent to list what it left out "for the future". At session start, the agent is also told which checks the repository defines, such as `npm test` or `pytest`.
+
+### Coexisting with minimalist plugins
+
+Plugins such as ponytail tell the agent to write only what the task needs, and to say what it skipped. No Duct Tape agrees with the first part and allows the second:
+
+- a "Skipped: …" line about something that **wasn't asked** passes;
+- a "Skipped: …" line about something in the contract's **Criteria** is blocked.
+
+Only the agent's final reply is checked, never the instructions in its context, so another plugin's rules can't trigger the gate.
+
+## Design work vs everyday work
+
+| | Design work | Everyday work |
+|---|---|---|
+| When | A new project or feature, a choice that's hard to undo, a change of at least the profile's threshold (40 lines in `standard`), or any change in a repository with no commits | Fixes, small edits, questions |
+| Contract | Required | Optional |
+| `## Options` in the contract | Required in `standard` and `strict` | Not checked |
+| Test suite in Verify | Required, if the repository has one | Required whenever a contract exists |
+| Final-reply check and leftover scan | Always | Always |
 
 ## The contract
 
-For any non-trivial task, the agent writes `.ndt/contract.md`:
+The agent writes `.ndt/contract.md` for design work. It may write one for everyday work too, but doesn't have to:
 
 ~~~markdown
 ## Goal
@@ -31,6 +58,12 @@ parse_duration turns scheduler-config strings into integer seconds and rejects m
 - [ ] '90s'->90, '5m'->300, '1h30m'->5400, '2d'->172800
 - [ ] Malformed input raises ValueError
 
+## Options
+- A (smallest): one regular expression — cost: ~20 lines — risk: harder to extend to new units
+- B: hand-written tokenizer — cost: ~80 lines — risk: more code to test
+- C: third-party parser — cost: a new dependency — risk: supply chain and upgrades
+Chosen: A — the smallest option that meets every criterion
+
 ## Verify
 ```sh
 python3 -m pytest -q
@@ -38,11 +71,18 @@ ruff check .
 ```
 ~~~
 
-How the Verify block works:
-- Each line in it is one command, run from the repository root.
-- Every command must exit with code 0.
-- You can edit the contract yourself to raise the bar: the gate enforces whatever is in it.
-- `.ndt/` is git-ignored automatically.
+The **Options** rules:
+- there are at least three options;
+- one of them is marked as the smallest (`smallest`, `minimal`, `più piccola`…);
+- every option gives a cost and a risk;
+- `Chosen:` names the pick and gives a reason.
+
+The **Verify** rules:
+- each line is one command, run from the repository root;
+- every command must exit 0;
+- if the repository has a test suite, the block must run it; a targeted run such as `pytest tests/test_durations.py` counts.
+
+You can edit the contract yourself to raise the bar: the gate enforces whatever is in it. `.ndt/` is git-ignored automatically.
 
 ## The stop gate
 
@@ -50,11 +90,36 @@ How the Verify block works:
 - `{"decision": "block", "reason": "…"}` sends the agent back to work, with the reason as its next instruction;
 - `{}` lets it stop.
 
-It judges only **the work done in the current session**. At session start, a snapshot of the repository is saved in `~/.ndt/baselines`. Uncommitted work that was already there, yours or another session's, is never attributed to the agent. Resuming or compacting a session keeps the original snapshot, so the agent can't excuse its own work.
+It judges only **the work done in the current session**:
+- At session start, a snapshot of the repository is saved in `~/.ndt/baselines`.
+- Uncommitted work that was already there, yours or another session's, is never attributed to the agent.
+- Resuming or compacting a session keeps the original snapshot, so the agent can't excuse its own work.
 
-### 1. Unfinished work
+The checks below run in this order, and their messages are combined into one reply to the agent.
 
-The gate scans the lines added in this session; Markdown and text files are skipped. Each finding is raised once: the agent finishes the work, or keeps it and explains why under **Open**.
+### 1. The final reply (always on)
+
+The gate reads the agent's final reply from the `last_assistant_message` field, which both Claude Code and Codex send to Stop hooks. Claude Code's documentation recommends this field over the transcript, which may not yet hold the final message when the hook runs. If the field is missing, the gate falls back to the Claude Code transcript (`transcript_path`). If neither is available, the check is **skipped** and logged as `answer-check-skipped`.
+
+The reply is flagged when:
+
+| Problem | Example | Passes |
+|---|---|---|
+| An **Open** item that isn't a user decision or an out-of-scope problem with a reason | `- the export is slow on big files` | `Open — none`; `- Decision: Postgres or SQLite — it depends on your hosting` |
+| A phrase admitting a residual defect, in English or Italian | "known issue", "could be improved", "for now", "as a follow-up", "not yet implemented", "per ora", "nota che", "da migliorare", "limitazione nota", "in futuro si potrebbe" | The same phrase in quotes (citing you), in `code` or in a code block |
+| A "skipped / not implemented / tralasciato X" line where X is in the contract's Criteria | `Skipped: raising ValueError on malformed input` | `Skipped: a cache (not requested)` |
+
+Criteria count only if the contract was written in the current session, so a stale contract from an old task can't trip up a question.
+
+To avoid loops:
+- each distinct reply is flagged at most once;
+- at most three replies are flagged per turn.
+
+The block message tells the agent to fix the gap in the work. If the item really is your call or outside the task, the agent writes it in the `Decision` / `Out of scope` form instead.
+
+### 2. Unfinished work and leftovers
+
+The gate scans the lines added in this session; Markdown and text files are skipped. Each line is raised once. A flagged line that is intended, such as a command-line tool's real output, can stay.
 
 | Flagged | Examples | `relaxed` profile |
 |---|---|---|
@@ -64,12 +129,22 @@ The gate scans the lines added in this session; Markdown and text files are skip
 | Skipped or focused test | `@pytest.mark.skip`, `it.skip`, `it.only`, `xit`, `t.Skip`, `#[ignore]`, `@Disabled` | flagged |
 | Swallowed error | `except: pass`, `catch (e) {}` | flagged |
 | Suppressed check | `# type: ignore`, `eslint-disable`, `@ts-ignore`, `# noqa`, `//nolint` | not flagged |
+| Debug output, outside test files | `print(`, `console.log(`, `dbg!(`, `fmt.Println(`, `breakpoint()`, `debugger` | flagged (leftover scan) |
+| Commented-out code | two or more consecutive comment lines that read as code | flagged (leftover scan) |
 
-### 2. Missing definition of done
+The leftover scan is a heuristic, and it is on in every profile. Only `set leftovers off` turns it off.
 
-The agent is asked once to write a contract when there is none and the change in this session reaches a size threshold: 40 lines in `standard`, 10 in `strict`, 150 in `relaxed`. The request includes the checks the repository defines.
+### 3. Definition of done and options
 
-### 3. Verification
+The agent is asked once to write a contract when there is none and the change in this session is design work: the size threshold is 40 lines in `standard`, 10 in `strict` and 150 in `relaxed`, and a repository with no commits counts as design work at any size. The request lists the checks the repository defines.
+
+If a design contract's `## Options` section is missing or incomplete, the gate names what's missing, once for each distinct problem. `relaxed` doesn't require options.
+
+### 4. Test suite in Verify
+
+If the repository has a detected test suite, and a contract exists whose Verify block runs none of it, the gate asks for it once. `relaxed` doesn't require it.
+
+### 5. Verification
 
 The gate runs the Verify commands. If one fails, the agent gets the command, its exit code and the last 60 lines of output, and goes back to work.
 
@@ -81,12 +156,13 @@ If the agent removes a failing check from the contract, that is flagged as well.
 
 - **No useless re-runs:** checks don't run again if nothing has changed since the last run.
 - **No blocked questions:** a failure that was already reported doesn't hold up a new, unrelated question.
-- **No blocked sessions:** if nothing changed in this session, the gate does nothing.
+- **No blocked sessions:** if nothing changed in this session, only the final-reply check runs.
+- **No loops:** each reply is flagged at most once, and the reply check blocks at most three times per turn.
 - **Fails open:** if the gate itself hits an error, it lets the agent stop and logs the error.
 
 ### Detected checks
 
-The gate suggests only commands the project actually defines:
+The gate suggests only commands the project actually defines. Those that run tests (pytest, `npm test`, `cargo test`, `go test`, Maven, Gradle, RSpec, PHPUnit, `make test`) count as the test suite:
 
 | Project file | Suggested check |
 |---|---|

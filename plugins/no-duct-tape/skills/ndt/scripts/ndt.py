@@ -5,7 +5,8 @@
     ndt.py on | off [--global]        turn it on/off for this repository (or everywhere)
     ndt.py profile relaxed|standard|strict [--global]
     ndt.py set KEY VALUE [--global]   max_attempts, contract_threshold, verify_timeout,
-                                      verify_budget, log (on/off)
+                                      verify_budget; on/off: answer_check, leftovers,
+                                      design_options, require_tests, log
     ndt.py reset KEY [--global]       remove a setting, falling back to the profile
     ndt.py stats [--days N] [--repo NAME | --here]
     ndt.py checks                     verification commands this repository defines
@@ -42,6 +43,11 @@ KIND_LABELS = {
     "no-contract": "asked for a definition of done",
     "verify-failed": "sent back because a check failed",
     "check-removed": "a failing check was removed from the contract",
+    "open-item": "final reply had an Open item that was really a defect",
+    "residual-phrase": "final reply admitted a gap (\"for now\", \"known issue\"…)",
+    "skipped-criterion": "final reply skipped something the contract required",
+    "no-options": "design work without real options",
+    "no-test-suite": "Verify didn't run the test suite",
     "verified": "checks ran and passed",
     "gave-up": "still failing after the attempt cap",
 }
@@ -84,12 +90,14 @@ def cmd_status(args, root):
         if reasons:
             print("Why: " + "; ".join(reasons) + ".")
     print(f"Profile: {s['profile']} ({lib.PROFILE_SUMMARY[s['profile']]}).")
-    overrides = {k: s[k] for k in ("max_attempts", "contract_threshold")
+    overrides = {k: s[k] for k in ("max_attempts", "contract_threshold", "design_options", "require_tests")
                  if s[k] != lib.PROFILES[s["profile"]][k]}
     if overrides:
-        print("Custom settings: " + ", ".join(f"{k}={v}" for k, v in overrides.items()) + ".")
-    if not s["log"]:
-        print("Event log: off.")
+        shown = {k: ("on" if v is True else "off" if v is False else v) for k, v in overrides.items()}
+        print("Custom settings: " + ", ".join(f"{k}={v}" for k, v in shown.items()) + ".")
+    for key, label in (("answer_check", "Final-reply check"), ("leftovers", "Leftover scan"), ("log", "Event log")):
+        if not s[key]:
+            print(f"{label}: off.")
 
     contract = root / ".ndt" / "contract.md"
     if contract.exists():
