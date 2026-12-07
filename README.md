@@ -10,6 +10,12 @@
 
 **Your coding agent fixes the root cause, not the symptom.**
 
+<p align="center">
+  <img src="assets/demo.gif" alt="Demo: the agent says done with a gap left 'for now' and a failing test; the No Duct Tape stop gate sends it back; it fixes the cause and ends with Done, Proof and Open: none." width="100%">
+  <br><sub>Illustrative session. The stop gate's message is the hook's real output for this change.</sub>
+</p>
+
+
 Coding agents tend to stop as soon as a task *looks* done. They take the first idea, tape over the symptom, leave a TODO where the hard part was, and close with "there are also these other problems…", which you then pay for in correction rounds.
 
 No Duct Tape makes the agent deliver **the minimum that completely does what was asked**. The line it draws:
