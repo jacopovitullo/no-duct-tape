@@ -33,7 +33,8 @@ def main():
         event = {}
 
     cwd = Path(event.get("cwd") or os.getcwd())
-    root = ndt_stop.repo_root(cwd) or cwd
+    git_root = ndt_stop.repo_root(cwd)
+    root = git_root or cwd
     if not load_settings(root)["enabled"]:
         return
 
@@ -72,6 +73,12 @@ def main():
                      + ", ".join(f"`{c}`" for c in checks)
                      + ". Use the ones relevant to the task; add targeted ones where they are missing.")
 
+    if not git_root:
+        text += ("\n\n## Not a git repository\n"
+                 f"`{root.name}` is not a git repository, so the gate cannot tell which lines you added: "
+                 "the scan for unfinished work and leftovers does not run here, and neither does the "
+                 "contract threshold. Only the final reply and the contract's checks are enforced. "
+                 "The rules above still apply to you.")
     sys.stdout.write(text)
 
 

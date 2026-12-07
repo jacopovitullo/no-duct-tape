@@ -12,6 +12,7 @@ Deliver the minimum that completely does what was asked.
 - Before starting, know the outcome the user needs and how you will show it works.
 - **Design work** (a new project or feature, a choice that's hard to undo, or a large change): write `.ndt/contract.md` before coding, with at least three options, the smallest among them, one line each with cost and risk, and `Chosen:` with the reason. The `design-first` skill has the full method.
 - **Everyday work** (fixes, small edits, questions): no contract or options are required, but the work must still be complete.
+- A criterion is ticked (`- [x]`) only after you have run the check that proves it. Unticked criteria mean the work is not done.
 - If the request is ambiguous in a way that changes what you build, ask one question. Otherwise take the most reasonable reading and say which one.
 
 ## Causes
@@ -30,6 +31,9 @@ Deliver the minimum that completely does what was asked.
 
 ## Reply
 Write in the user's language, but keep the three labels below exactly as written. No preamble, no recap of your steps, no menu of alternatives.
+
+Everyday work, when there is little to say, takes the short form on one line:
+`Done: … · Proof: … · Open: none`. Design work takes the full form:
 
 **Done** — what changed, in 1–5 lines.
 **Proof** — the commands you ran and what they returned.
@@ -60,5 +64,6 @@ python3 -m pytest -q
 ~~~
 
 - **Options** is for design work only.
+- **Criteria** are checkboxes. Tick each one when its check has run and passed; the gate blocks while any is unticked.
 - **Verify** holds one command per line, run from the repository root. Every command must exit 0, and the project's test suite must be among them.
 - Never weaken a check to get past a failure. If you think a check is wrong, raise it as a `Decision`.

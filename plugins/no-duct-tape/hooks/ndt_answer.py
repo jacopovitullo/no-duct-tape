@@ -8,8 +8,11 @@ the check is skipped and the skip is logged: it never guesses.
 A reply is flagged when:
   - **Open** has an item that is neither a user decision nor an out-of-scope
     problem with a reason;
-  - it contains a phrase that admits a residual defect ("for now", "known
-    issue", "per ora", "da migliorare"…), outside quotes and code;
+  - one of the three final blocks contains a phrase that admits a residual
+    defect ("for now", "known issue", "per ora", "da migliorare"…), outside
+    quotes and code. When the reply has those blocks, only they are scanned:
+    the prose before them is explanation, not a claim about the work. A reply
+    without them is scanned whole;
   - a "skipped / not implemented X" line is about something in the contract's
     Criteria.
 Stdlib only. Heuristic by design: each reply is flagged at most once.
@@ -153,6 +156,15 @@ def open_items(text):
     return None
 
 
+def final_blocks(text):
+    """The part of a reply from its first Done/Proof/Open label on, or None."""
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if LABEL_LINE.match(line):
+            return "\n".join(lines[i:])
+    return None
+
+
 def check_open(text):
     items = open_items(text)
     if not items:
@@ -187,7 +199,9 @@ RESIDUAL_RX = re.compile("|".join(RESIDUAL), re.I)
 
 
 def check_phrases(text):
-    clean = strip_quotes_and_code(text)
+    """Residual-defect phrases: in the final blocks when the reply has them, else in all of it."""
+    scope = final_blocks(text) or text
+    clean = strip_quotes_and_code(scope)
     problems, seen = [], set()
     for m in RESIDUAL_RX.finditer(clean):
         phrase = m.group(0).lower()

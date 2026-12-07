@@ -15,28 +15,31 @@ ALL_SCANS = ["TODO left in code", "not implemented", "placeholder logic",
 
 # design_options: design work needs ## Options in the contract (rule 4).
 # require_tests: a detected test suite must be in Verify (rule 5).
+# require_ticked: every contract criterion must be ticked before the reply (rule 7).
 # answer_check (rule 3) and leftovers (rule 6) are on in every profile; only an
 # explicit setting turns them off.
 PROFILES = {
-    "relaxed": {"max_attempts": 3, "contract_threshold": 150, "design_options": False, "require_tests": False,
+    "relaxed": {"max_attempts": 3, "contract_threshold": 150, "design_options": False, "require_tests": False, "require_ticked": False,
                 "scans": ["not implemented", "skipped or focused test", "swallowed error"]},
-    "standard": {"max_attempts": 5, "contract_threshold": 40, "design_options": True, "require_tests": True,
+    "standard": {"max_attempts": 5, "contract_threshold": 40, "design_options": True, "require_tests": True, "require_ticked": True,
                  "scans": ALL_SCANS},
-    "strict": {"max_attempts": 8, "contract_threshold": 10, "design_options": True, "require_tests": True,
+    "strict": {"max_attempts": 8, "contract_threshold": 10, "design_options": True, "require_tests": True, "require_ticked": True,
                "scans": ALL_SCANS},
 }
 PROFILE_SUMMARY = {
-    "relaxed": ("3 attempts, contract above 150 changed lines, no options or test-suite requirement, "
+    "relaxed": ("3 attempts, contract above 150 changed lines, no options, test-suite or ticked-criteria requirement, "
                 "flags only stubs, skipped tests and swallowed errors"),
     "standard": ("5 attempts, contract above 40 changed lines, options required in design work, "
-                 "test suite required in Verify, flags all unfinished-work patterns"),
+                 "test suite required in Verify, every criterion ticked before the reply, "
+                 "flags all unfinished-work patterns"),
     "strict": ("8 attempts, contract above 10 changed lines, options required in design work, "
-               "test suite required in Verify, flags all unfinished-work patterns"),
+               "test suite required in Verify, every criterion ticked before the reply, "
+               "flags all unfinished-work patterns"),
 }
 DEFAULTS = {"enabled": True, "profile": "standard", "verify_timeout": 300, "verify_budget": 840, "log": True,
             "answer_check": True, "leftovers": True}
 INT_KEYS = {"max_attempts", "contract_threshold", "verify_timeout", "verify_budget"}
-BOOL_KEYS = {"enabled", "log", "answer_check", "leftovers", "design_options", "require_tests"}
+BOOL_KEYS = {"enabled", "log", "answer_check", "leftovers", "design_options", "require_tests", "require_ticked"}
 SETTABLE = INT_KEYS | BOOL_KEYS | {"profile"}
 ENV_INTS = {"max_attempts": "NDT_MAX_ATTEMPTS", "contract_threshold": "NDT_CONTRACT_THRESHOLD",
             "verify_timeout": "NDT_VERIFY_TIMEOUT", "verify_budget": "NDT_VERIFY_BUDGET"}

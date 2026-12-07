@@ -20,7 +20,7 @@ SESSION = ROOT / "plugins" / "no-duct-tape" / "hooks" / "ndt_session.py"
 
 def contract(*commands, goal="Make the thing work"):
     body = "\n".join(commands)
-    return f"## Goal\n{goal}\n\n## Criteria\n- [ ] it works\n\n## Verify\n```sh\n{body}\n```\n"
+    return f"## Goal\n{goal}\n\n## Criteria\n- [x] it works\n\n## Verify\n```sh\n{body}\n```\n"
 
 
 class HookCase(unittest.TestCase):
@@ -253,6 +253,19 @@ class SessionHookTests(HookCase):
         # Codex previews hook context over ~2,500 tokens; keep the core well under it.
         words = len(self.session().split())
         self.assertLess(words, 1300, words)
+
+    def test_says_so_outside_a_git_repository(self):
+        plain = self.tmp / "plain"
+        plain.mkdir()
+        event = {"session_id": "s9", "cwd": str(plain), "hook_event_name": "SessionStart", "source": "startup"}
+        p = subprocess.run([sys.executable, str(SESSION)], input=json.dumps(event), text=True,
+                           capture_output=True, timeout=30, env=dict(os.environ, NDT_HOME=str(self.home)))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("Not a git repository", p.stdout)
+        self.assertIn("No Duct Tape — working standard", p.stdout)
+
+    def test_a_git_repository_gets_no_such_note(self):
+        self.assertNotIn("Not a git repository", self.session())
 
     def test_baseline_only_prints_nothing(self):
         self.assertEqual(self.session("s1", "startup", "--baseline-only"), "")

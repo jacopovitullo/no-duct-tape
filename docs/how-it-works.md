@@ -106,7 +106,7 @@ The reply is flagged when:
 | Problem | Example | Passes |
 |---|---|---|
 | An **Open** item that isn't a user decision or an out-of-scope problem with a reason | `- the export is slow on big files` | `Open — none`; `- Decision: Postgres or SQLite — it depends on your hosting` |
-| A phrase admitting a residual defect, in English or Italian | "known issue", "could be improved", "for now", "as a follow-up", "not yet implemented", "per ora", "nota che", "da migliorare", "limitazione nota", "in futuro si potrebbe" | The same phrase in quotes (citing you), in `code` or in a code block |
+| A phrase admitting a residual defect, in English or Italian, inside the **Done / Proof / Open** blocks (or anywhere, in a reply that has no such blocks) | "known issue", "could be improved", "for now", "as a follow-up", "not yet implemented", "per ora", "nota che", "da migliorare", "limitazione nota", "in futuro si potrebbe" | The same phrase in quotes (citing you), in `code`, in a code block, or in the explanation written before the blocks |
 | A "skipped / not implemented / tralasciato X" line where X is in the contract's Criteria | `Skipped: raising ValueError on malformed input` | `Skipped: a cache (not requested)` |
 
 Criteria count only if the contract was written in the current session, so a stale contract from an old task can't trip up a question.
@@ -138,13 +138,17 @@ The leftover scan is a heuristic, and it is on in every profile. Only `set lefto
 
 The agent is asked once to write a contract when there is none and the change in this session is design work: the size threshold is 40 lines in `standard`, 10 in `strict` and 150 in `relaxed`, and a repository with no commits counts as design work at any size. The request lists the checks the repository defines.
 
-If a design contract's `## Options` section is missing or incomplete, the gate names what's missing, once for each distinct problem. `relaxed` doesn't require options.
+If a design contract's `## Options` section is missing or incomplete, the gate names what's missing, once for each distinct problem: fewer than three options, a missing cost or risk, none marked as the smallest, no `Chosen:` line with a reason, or two options that say nearly the same thing. `relaxed` doesn't require options.
 
-### 4. Test suite in Verify
+### 4. Criteria ticked off
+
+Criteria are checkboxes. The gate blocks while any of them is unticked, or if they were not written as checkboxes at all: that is the part the agent cannot talk its way around by rewording the reply. A criterion is ticked only after its check has run. If one turns out to be your call, the agent raises it under **Open** as a `Decision` and removes it from the Criteria. After the attempt limit the agent is let go, logged as `criteria-gave-up`. `relaxed` doesn't require ticking (`require_ticked`).
+
+### 5. Test suite in Verify
 
 If the repository has a detected test suite, and a contract exists whose Verify block runs none of it, the gate asks for it once. `relaxed` doesn't require it.
 
-### 5. Verification
+### 6. Verification
 
 The gate runs the Verify commands. If one fails, the agent gets the command, its exit code and the last 60 lines of output, and goes back to work.
 
@@ -158,6 +162,7 @@ If the agent removes a failing check from the contract, that is flagged as well.
 - **No blocked questions:** a failure that was already reported doesn't hold up a new, unrelated question.
 - **No blocked sessions:** if nothing changed in this session, only the final-reply check runs.
 - **No loops:** each reply is flagged at most once, and the reply check blocks at most three times per turn.
+- **Outside a git repository:** the gate can't tell which lines the agent added, so the scan for unfinished work and leftovers and the contract threshold don't run. The final reply and the contract's checks still do, and the session hook says so in the agent's context.
 - **Fails open:** if the gate itself hits an error, it lets the agent stop and logs the error.
 
 ### Detected checks

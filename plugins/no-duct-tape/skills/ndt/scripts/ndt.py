@@ -6,7 +6,7 @@
     ndt.py profile relaxed|standard|strict [--global]
     ndt.py set KEY VALUE [--global]   max_attempts, contract_threshold, verify_timeout,
                                       verify_budget; on/off: answer_check, leftovers,
-                                      design_options, require_tests, log
+                                      design_options, require_tests, require_ticked, log
     ndt.py reset KEY [--global]       remove a setting, falling back to the profile
     ndt.py stats [--days N] [--repo NAME | --here]
     ndt.py checks                     verification commands this repository defines
@@ -90,7 +90,7 @@ def cmd_status(args, root):
         if reasons:
             print("Why: " + "; ".join(reasons) + ".")
     print(f"Profile: {s['profile']} ({lib.PROFILE_SUMMARY[s['profile']]}).")
-    overrides = {k: s[k] for k in ("max_attempts", "contract_threshold", "design_options", "require_tests")
+    overrides = {k: s[k] for k in ("max_attempts", "contract_threshold", "design_options", "require_tests", "require_ticked")
                  if s[k] != lib.PROFILES[s["profile"]][k]}
     if overrides:
         shown = {k: ("on" if v is True else "off" if v is False else v) for k, v in overrides.items()}
