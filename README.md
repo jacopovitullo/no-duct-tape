@@ -48,6 +48,7 @@ That's it. There's nothing to configure, and you keep working the way you alread
 
 ## What you'll notice
 
+- **A criterion that isn't ticked means it isn't done.** The contract's criteria are checkboxes, and the gate won't let the agent finish while one is unticked. This is the part no rewording gets past.
 - **It can't stop on a red check.** When the agent tries to finish, a stop gate runs the contract's checks, including the test suite your repo already defines (`pytest`, `npm test`, `cargo test`, `go test`, `make test`…). If one fails, the agent gets the failing output and goes back to work.
 - **No "done, but…".** Every final reply is checked, in English and Italian, for:
   - phrases that admit a gap ("for now", "known issue", "could be improved", "as a follow-up", "per ora", "limitazione nota"…);

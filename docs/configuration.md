@@ -12,6 +12,7 @@ You don't need to configure anything: the defaults are the `standard` profile. T
 | "give up after 3 failed attempts" | `ndt set max_attempts 3` |
 | "stop checking your final reply" / "stop flagging debug prints" | `ndt set answer_check off` / `ndt set leftovers off` |
 | "don't require options" / "don't require the test suite" | `ndt set design_options off` / `ndt set require_tests off` |
+| "stop requiring ticked criteria" | `ndt set require_ticked off` |
 | "is it on? what's the current contract?" | `ndt status` |
 | "how many times did it stop you this week?" | `ndt stats --days 7` |
 | "which checks does this repo have?" | `ndt checks` |
@@ -46,6 +47,7 @@ Two checks are on in **every** profile and change only with an explicit setting:
 | `contract_threshold` | a number of changed lines | from the profile |
 | `design_options` | on / off: design work needs `## Options` in the contract | from the profile |
 | `require_tests` | on / off: the detected test suite must be in Verify | from the profile |
+| `require_ticked` | on / off: every contract criterion must be ticked before the reply | from the profile |
 | `answer_check` | on / off: check the final reply | on, in every profile |
 | `leftovers` | on / off: flag debug prints and commented-out code | on, in every profile |
 | `verify_timeout` | seconds per check | 300 |

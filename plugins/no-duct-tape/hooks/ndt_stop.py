@@ -223,7 +223,8 @@ def scan_unfinished(added, scans=ALL_SCANS, leftovers=True):
 
 def parse_contract(text):
     """Sections of .ndt/contract.md: goal, criteria, options, chosen, verify commands."""
-    c = {"goal": "", "criteria": [], "options": [], "chosen": "", "has_options": False, "commands": []}
+    c = {"goal": "", "criteria": [], "unchecked": [], "has_boxes": False,
+         "options": [], "chosen": "", "has_options": False, "commands": []}
     section, in_block, fence = None, False, ""
     for line in text.splitlines():
         s = line.strip()
@@ -235,7 +236,16 @@ def parse_contract(text):
         if section == "goal" and not c["goal"] and s:
             c["goal"] = s
         elif section in ("criteria", "criteri") and re.match(r"^[-*+]\s+", s):
-            c["criteria"].append(re.sub(r"^[-*+]\s+(\[[ xX]\]\s*)?", "", s))
+            box = re.match(r"^[-*+]\s+\[([ xX])\]\s*(.*)$", s)
+            if box:
+                c["has_boxes"] = True
+                item = box.group(2).strip()
+                if box.group(1) == " ":
+                    c["unchecked"].append(item)
+            else:
+                item = re.sub(r"^[-*+]\s+", "", s)
+            if item:
+                c["criteria"].append(item)
         elif section in ("options", "opzioni"):
             if re.match(r"^(chosen|scelta)\s*:", s, re.I):
                 c["chosen"] = s
@@ -254,6 +264,13 @@ def parse_contract(text):
     return c
 
 
+def option_words(option):
+    option = re.sub(r"\b(cost|costo|risk|rischio|smallest|minimal|minimum|minim\w*|opzione|option)\b\s*:?",
+                    " ", option, flags=re.I)
+    filler = {"the", "and", "for", "one", "with", "that", "una", "uno", "per", "con", "del", "che"}
+    return {w for w in re.findall(r"[a-z0-9]{3,}", option.lower()) if w not in filler}
+
+
 SMALLEST = re.compile(r"smallest|minimal|minimum|più piccola|minima|minimo", re.I)
 
 
@@ -270,6 +287,16 @@ def options_problems(c):
         problems.append("these options lack a cost or a risk: " + "; ".join(f"`{o[:80]}`" for o in incomplete[:3]))
     if c["options"] and not any(SMALLEST.search(o) for o in c["options"]):
         problems.append("none of them is marked as the smallest, e.g. `- A (smallest): …`")
+    for i, a in enumerate(c["options"]):
+        wa = option_words(a)
+        for b in c["options"][i + 1:]:
+            wb = option_words(b)
+            if wa and wb and len(wa & wb) / min(len(wa), len(wb)) >= 0.7:
+                problems.append(f"two options say nearly the same thing: `{a[:60]}` and `{b[:60]}`")
+                break
+        else:
+            continue
+        break
     chosen = re.sub(r"^(chosen|scelta)\s*:\s*", "", c["chosen"], flags=re.I)
     if not chosen:
         problems.append("there is no `Chosen: <option> — <reason>` line")
@@ -486,6 +513,7 @@ def decide(event):
     s["touched"] = time.time()
     if not event.get("stop_hook_active"):
         s["attempts"] = 0  # a fresh turn, not a continuation forced by this gate
+        s["criteria_attempts"] = 0
 
     # 1. Unfinished work and leftovers in the lines added this session.
     if changes:
@@ -549,7 +577,28 @@ def decide(event):
                     + " (a targeted run of the relevant tests counts), run it, then finish.")
                 kinds.append("no-test-suite")
 
-    # 4. Run the contract's checks.
+    # 4. Rule 7: the definition of done must be ticked off, criterion by criterion.
+    if c is not None and criteria_current and cfg["require_ticked"] and c["criteria"]:
+        if not c["has_boxes"]:
+            missing = ("the Criteria are not checkboxes, so there is nothing to tick off; write each one as "
+                       "`- [ ] …` and tick it only once you have run the check that proves it")
+        elif c["unchecked"]:
+            missing = ("these criteria are still unticked: "
+                       + "; ".join(f"`{x[:80]}`" for x in c["unchecked"][:MAX_FINDINGS_SHOWN]))
+        else:
+            missing = None
+        if missing:
+            s["criteria_attempts"] = s.get("criteria_attempts", 0) + 1
+            if s["criteria_attempts"] > cfg["max_attempts"]:
+                kinds.append("criteria-gave-up")
+            else:
+                reasons.append(
+                    "The contract's definition of done is not met: " + missing + ". Do the work each one "
+                    "describes, run its check and tick it. If one is genuinely the user's call, raise it under "
+                    "**Open** as `Decision: <what> — <why>` and take it out of the Criteria.")
+                kinds.append("criteria-unticked")
+
+    # 5. Run the contract's checks.
     if c is not None:
         commands = c["commands"]
         last_failed = s.get("last_failed")

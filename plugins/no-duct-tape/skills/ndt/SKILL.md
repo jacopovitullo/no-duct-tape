@@ -16,6 +16,7 @@ Run the script `scripts/ndt.py` in this skill's folder with `python3`, from the 
 | change one setting | `set max_attempts 3`, `set contract_threshold 100`, `set verify_timeout 600`, `set log off` |
 | stop checking the final reply / stop flagging debug prints and commented-out code | `set answer_check off` / `set leftovers off` |
 | stop requiring options in design work / the test suite in Verify | `set design_options off` / `set require_tests off` |
+| stop requiring every criterion to be ticked | `set require_ticked off` |
 | undo a setting | `reset max_attempts` |
 | see how often it stopped the agent | `stats`, `stats --days 7`, `stats --here` (this repository only) |
 | know which checks the repository defines | `checks` |

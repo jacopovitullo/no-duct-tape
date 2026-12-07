@@ -4,6 +4,7 @@ Rule 3: the final reply is checked on every stop (everyday work and questions in
 Rule 4: design work needs real options in the contract.
 Rule 5: the project's test suite must be in Verify.
 Rule 6: leftovers (debug output, commented-out code) are flagged.
+Rule 7: every contract criterion is ticked, with its proof, before the reply.
 Plus coexistence with a minimalist standard in the context (ponytail style).
 """
 
@@ -27,7 +28,7 @@ def design_contract(options=None, chosen="Chosen: A — smallest option that mee
         options = ["- A (smallest): one regex — cost: 20 lines — risk: harder to extend",
                    "- B: hand-written tokenizer — cost: 80 lines — risk: more code to test",
                    "- C: third-party parser — cost: new dependency — risk: supply chain"]
-    body = "## Goal\nParse durations\n\n## Criteria\n" + "".join(f"- [ ] {c}\n" for c in criteria)
+    body = "## Goal\nParse durations\n\n## Criteria\n" + "".join(f"- [x] {c}\n" for c in criteria)
     if options is not False:
         body += "\n## Options\n" + "\n".join(options) + "\n" + (chosen + "\n" if chosen else "")
     return body + f"\n## Verify\n```sh\n{verify}\n```\n"
@@ -162,6 +163,61 @@ class AnswerCheckTests(ScopeCase):
         self.assertIn("answer-cap", self.kinds_logged())
 
 
+    def test_phrase_in_the_explanation_before_the_blocks_passes(self):
+        msg = ("Per ora il parser accetta solo secondi, come avevi chiesto: la nota che segue spiega il formato.\n\n"
+               + CLEAN)
+        self.assertEqual(self.stop(message=msg), {})
+
+    def test_phrase_inside_the_blocks_still_blocks(self):
+        msg = "**Done** — parser\n**Proof** — `pytest -q`: ok\n**Open** — none\n\nPer ora i fusi orari no."
+        self.assertBlocked(self.stop(message=msg), "per ora")
+
+
+# ---------------------------------------------------------------- rule 7: criteria ticked off
+
+class TickedCriteriaTests(ScopeCase):
+    def unticked(self, **kw):
+        return design_contract(options=False, **kw).replace("- [x]", "- [ ]")
+
+    def test_unticked_criterion_blocks(self):
+        self.write("app.py", "def f():\n    return 1\n")
+        self.write(".ndt/contract.md", self.unticked())
+        self.assertBlocked(self.stop(message=CLEAN), "still unticked", "Malformed input raises ValueError")
+
+    def test_all_ticked_passes(self):
+        self.write("app.py", "def f():\n    return 1\n")
+        self.write(".ndt/contract.md", design_contract(options=False))
+        self.assertAllowed(self.stop(message=CLEAN))
+
+    def test_criteria_without_checkboxes_block(self):
+        self.write("app.py", "def f():\n    return 1\n")
+        self.write(".ndt/contract.md", design_contract(options=False).replace("- [x] ", "- "))
+        self.assertBlocked(self.stop(message=CLEAN), "not checkboxes")
+
+    def test_relaxed_does_not_require_ticking(self):
+        self.ndt("profile", "relaxed")
+        self.write("app.py", "def f():\n    return 1\n")
+        self.write(".ndt/contract.md", self.unticked())
+        self.assertAllowed(self.stop(message=CLEAN))
+
+    def test_an_older_contract_is_not_applied(self):
+        self.write("app.py", "def f():\n    return 1\n")
+        self.write(".ndt/contract.md", self.unticked())
+        old = time.time() - 3600
+        os.utime(self.repo / ".ndt" / "contract.md", (old, old))
+        self.session()
+        self.assertAllowed(self.stop(message=CLEAN))
+
+    def test_it_gives_up_after_max_attempts(self):
+        self.ndt("set", "max_attempts", "2")
+        self.write("app.py", "def f():\n    return 1\n")
+        self.write(".ndt/contract.md", self.unticked())
+        self.assertBlocked(self.stop(message=CLEAN), "still unticked")
+        self.assertBlocked(self.stop(active=True, message=CLEAN + " "), "still unticked")
+        self.assertAllowed(self.stop(active=True, message=CLEAN + "  "))
+        self.assertIn("criteria-gave-up", self.kinds_logged())
+
+
 # ---------------------------------------------------------------- everyday work
 
 class EverydayTests(ScopeCase):
@@ -229,6 +285,14 @@ class DesignOptionsTests(ScopeCase):
         self.write("app.py", "def add(a, b):\n    return a + b + 0\n")
         self.write(".ndt/contract.md", design_contract(options=False))
         self.assertAllowed(self.stop(message=CLEAN))
+
+    def test_near_duplicate_options_block(self):
+        self.big_change()
+        self.write(".ndt/contract.md", design_contract(options=[
+            "- A (smallest): one regex for the durations — cost: 20 lines — risk: harder to extend",
+            "- B: a single regex for durations — cost: 20 lines — risk: hard to extend",
+            "- C: third-party parser — cost: new dependency — risk: supply chain"]))
+        self.assertBlocked(self.stop(message=CLEAN), "nearly the same thing")
 
     def test_relaxed_does_not_require_options(self):
         self.ndt("profile", "relaxed")
