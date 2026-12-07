@@ -189,3 +189,18 @@ class DetectionTests(ControlCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HelpTests(ControlCase):
+    def test_no_arguments_prints_the_help(self):
+        out = self.ndt().stdout
+        self.assertIn("control commands", out)
+        self.assertIn("require_ticked", out)
+
+    def test_help_lists_every_setting_with_its_value(self):
+        self.ndt("profile", "relaxed")
+        out = self.ndt("help").stdout
+        for key in ndt_lib.SETTABLE:
+            self.assertIn(key, out)
+        self.assertRegex(out, r"profile\s+relaxed")
+        self.assertRegex(out, r"require_ticked\s+off")

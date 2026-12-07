@@ -13,6 +13,7 @@ You don't need to configure anything: the defaults are the `standard` profile. T
 | "stop checking your final reply" / "stop flagging debug prints" | `ndt set answer_check off` / `ndt set leftovers off` |
 | "don't require options" / "don't require the test suite" | `ndt set design_options off` / `ndt set require_tests off` |
 | "stop requiring ticked criteria" | `ndt set require_ticked off` |
+| "what can I change?" | `ndt help`: every command and setting, with the value in force here |
 | "is it on? what's the current contract?" | `ndt status` |
 | "how many times did it stop you this week?" | `ndt stats --days 7` |
 | "which checks does this repo have?" | `ndt checks` |
