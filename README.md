@@ -55,7 +55,7 @@ flowchart LR
 
 ## Install
 
-Requirements: `python3` (3.9 or later) and `git` on the `PATH`. Nothing else: the hooks use only the Python standard library.
+Requirements: `python3` (3.10 or later) and `git` on the `PATH`. Nothing else: the hooks use only the Python standard library.
 
 ### Claude Code
 
@@ -257,7 +257,7 @@ python3 -m unittest discover -s tests -v    # 43 tests
 claude plugin validate .                     # marketplace and plugin manifests
 ```
 
-The tests create throwaway git repositories and drive the hooks exactly as Claude Code and Codex do, through JSON on stdin and stdout. They cover the gate, session snapshots, the installer and the stats. CI runs them on Linux and macOS with Python 3.9 and 3.13.
+The tests create throwaway git repositories and drive the hooks exactly as Claude Code and Codex do, through JSON on stdin and stdout. They cover the gate, session snapshots, the installer and the stats. CI runs them on Linux and macOS with Python 3.10 and 3.13.
 
 End-to-end runs in Claude Code confirmed that:
 - the agent wrote its own contract and the gate ran the tests on stop;
