@@ -47,7 +47,7 @@ def main():
     except Exception:  # never break session start over a snapshot
         pass
 
-    lessons = ndt_lessons.session_text(root) if cfg["lessons"] else ""
+    lessons = ndt_lessons.session_text(root) if cfg["lessons"] else ndt_lessons.TURNED_OFF
     if "--baseline-only" in sys.argv:
         if lessons:
             sys.stdout.write(lessons)

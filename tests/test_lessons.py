@@ -42,6 +42,18 @@ class CorrectionDetectionTests(unittest.TestCase):
                      "ancora non funziona", "torna indietro"]:
             self.assertTrue(ndt_lessons.is_correction(text), text)
 
+    def test_corrections_in_spanish_french_and_german(self):
+        for text in ["no es lo que te pedí", "está mal", "te dije que no tocaras eso", "sigue sin funcionar",
+                     "Ce n\u2019est pas ce que je voulais", "c'est faux", "Non, pas comme ça",
+                     "ça ne marche toujours pas", "Das ist falsch", "nein", "Ich habe dir gesagt, keine Tabs",
+                     "warum hast du das gelöscht?", "funktioniert immer noch nicht"]:
+            self.assertTrue(ndt_lessons.is_correction(text), text)
+        for text in ["agrega una página de login", "ajoute un test", "füge einen Test hinzu",
+                     "non riesco a capire il codice", "Nonostante tutto, aggiungi X"]:
+            self.assertFalse(ndt_lessons.is_correction(text), text)
+        self.assertEqual(ndt_lessons.proposed_lessons("- Lección: usa tabs\n- Leçon : pas de print"),
+                         ["usa tabs", "pas de print"])
+
     def test_ordinary_prompts_are_not_corrections(self):
         for text in ["add a login page", "no duct tape status", "No Duct Tape: turn it off here",
                      "notice the bug in parse()", "il login non funziona, sistemalo", "nothing else to add",
@@ -185,7 +197,9 @@ class LessonSessionTests(LessonCase):
     def test_lessons_off_are_not_loaded(self):
         self.ndt("lesson", "add", "Never print")
         self.ndt("set", "lessons", "off")
-        self.assertNotIn("## Lessons", self.session())
+        out = self.session()
+        self.assertNotIn("Never print", out)
+        self.assertIn("Lessons are turned off here", out)
 
 
 class LessonCheckTests(LessonCase):

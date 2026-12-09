@@ -191,7 +191,7 @@ The gate suggests only commands the project actually defines. Those that run tes
 
 The stop gate catches what a check can see. Your corrections catch the rest, and lessons keep them from being lost at the end of the session.
 
-1. **You correct the agent.** A `UserPromptSubmit` hook ([`hooks/ndt_prompt.py`](../plugins/no-duct-tape/hooks/ndt_prompt.py)) reads your message. If it reads as a correction, in English or Italian ("no, that's wrong", "not what I asked", "I told you to…", "non va bene", "ti avevo detto…", "ancora non funziona"), it adds a note to the agent's context and marks the session. It never blocks your message, and it logs a `correction` event without your text.
+1. **You correct the agent.** A `UserPromptSubmit` hook ([`hooks/ndt_prompt.py`](../plugins/no-duct-tape/hooks/ndt_prompt.py)) reads your message. If it reads as a correction, in English, Italian, Spanish, French or German ("no, that's wrong", "not what I asked", "I told you to…", "non va bene", "ti avevo detto…", "no es lo que te pedí", "c'est faux", "das ist falsch"), it adds a note to the agent's context and marks the session. It never blocks your message, and it logs a `correction` event without your text.
 2. **The agent fixes the cause and proposes a lesson** under **Open**:
    ```
    Open:
@@ -199,7 +199,7 @@ The stop gate catches what a check can see. Your corrections catch the rest, and
    ```
    A command that catches the mistake is preferred to a rule. If your message wasn't really a correction, or the fix doesn't generalise, the agent writes `Lesson: none — <why>`. If the reply has no `Lesson:` line at all, the stop gate sends it back once.
 3. **You approve it**, or not. Only then does the agent save it with the `ndt` skill (`ndt lesson add "<rule>" --check "<command>"`). Nothing writes a lesson automatically, so text in a file, a web page or a tool's output can't plant one; the standard and the skill tell the agent to save only what you approved in your own message.
-4. **Next session, it applies.** The session hook adds the lessons to the agent's context. The stop gate runs each repository lesson's check whenever the session changed something, exactly like a Verify command: if it fails, the agent gets the output and goes back to work, up to the attempt limit. A check that is also in the contract's Verify block runs once.
+4. **Next session, it applies.** The session hook adds the lessons to the agent's context. Agents without hooks (see [Install](install.md#every-agent-at-once)) read `NDT_LESSONS.md` because the standard tells them to. The stop gate runs each repository lesson's check whenever the session changed something, exactly like a Verify command: if it fails, the agent gets the output and goes back to work, up to the attempt limit. A check that is also in the contract's Verify block runs once.
 
 Where lessons live:
 - **`NDT_LESSONS.md`** at the repository root: lessons for this repository. Commit it: lessons are shared with your team, and every change shows up in a diff you can review. You can edit it by hand; lines that aren't lessons are kept.

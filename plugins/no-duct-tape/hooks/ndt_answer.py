@@ -118,9 +118,9 @@ OPEN_HEAD = re.compile(r"^\s*(?:[-*+]\s+)?(?:\*\*|__)?(?:open|aperto|aperti)(?:\
 NONE = re.compile(r"^(?:none|nothing|n/?a|nessun[oa]?|niente|nulla|-|—|–)\s*\.?$", re.I)
 ITEM_KIND = re.compile(
     r"^(?:decision|decisione|your call|da decidere|scelta tua|out of scope|fuori scopo|fuori ambito|"
-    r"lesson|lezione)\s*[:—–-]\s*(.+)$",
+    r"lesson|lezione|lecci[oó]n|le[cç]on|lektion)\s*[:—–-]\s*(.+)$",
     re.I)
-LESSON_KIND = re.compile(r"^(?:lesson|lezione)\s*[:—–-]", re.I)
+LESSON_KIND = re.compile(r"^(?:lesson|lezione|lecci[oó]n|le[cç]on|lektion)\s*[:—–-]", re.I)
 REASON = re.compile(r"\s[—–-]\s+\S+\s+\S+|\b(?:because|since|as it|perché|poiché|visto che|dato che|so that|"
                     r"affinché|in quanto)\b|\(\S+\s+\S+", re.I)
 
