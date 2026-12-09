@@ -18,8 +18,10 @@ class InstallTests(unittest.TestCase):
     def setUp(self):
         self.home = Path(tempfile.mkdtemp(prefix="ndt-home-"))
         self.env = dict(os.environ, HOME=str(self.home), USERPROFILE=str(self.home))
-        self.env.pop("CODEX_HOME", None)
-        self.env.pop("NDT_HOME", None)
+        for var in ("CODEX_HOME", "NDT_HOME", "COPILOT_HOME", "XDG_CONFIG_HOME"):
+            self.env.pop(var, None)
+        # Only python and git on PATH, so `all` finds agents by their folders alone.
+        self.env["PATH"] = os.pathsep.join(sorted({str(Path(sys.executable).parent), "/usr/bin", "/bin"}))
 
     def tearDown(self):
         shutil.rmtree(self.home, ignore_errors=True)
@@ -123,6 +125,92 @@ class InstallTests(unittest.TestCase):
         out = self.run_install("codex", "--dry-run")
         self.assertIn("[dry-run]", out)
         self.assertEqual(list(self.home.iterdir()), [])
+
+    def manifest(self):
+        return json.loads((self.home / ".ndt" / "installed.json").read_text())["targets"]
+
+    def test_all_sets_up_every_agent_found(self):
+        for d in (".codex", ".gemini", ".copilot", ".config/opencode", ".cursor", ".codeium/windsurf"):
+            (self.home / d).mkdir(parents=True)
+        out = self.run_install("all")
+        self.assertIn("Set up: codex, gemini, copilot, opencode, cursor, windsurf.", out)
+        self.assertIn("Standard and skills only", out)
+        self.assertNotIn("claude", self.manifest())
+        self.assertIn("no-duct-tape:start", (self.home / ".gemini" / "GEMINI.md").read_text())
+        self.assertIn("no-duct-tape:start", (self.home / ".copilot" / "copilot-instructions.md").read_text())
+        self.assertIn("alwaysApply: true", (self.home / ".cursor" / "rules" / "no-duct-tape.mdc").read_text())
+        self.assertIn("no-duct-tape:start",
+                      (self.home / ".codeium" / "windsurf" / "memories" / "global_rules.md").read_text())
+        self.assertTrue((self.home / ".codeium" / "windsurf" / "skills" / "ndt" / "SKILL.md").exists())
+        oc = json.loads((self.home / ".config" / "opencode" / "opencode.json").read_text())
+        self.assertEqual([i for i in oc["instructions"] if i.endswith("STANDARD.md")],
+                         [str(self.home / ".ndt" / "dist" / "core" / "STANDARD.md")])
+        self.assertFalse((self.home / ".config" / "opencode" / "AGENTS.md").exists())
+        for skill in SKILLS:
+            self.assertTrue((self.home / ".agents" / "skills" / skill / "SKILL.md").exists())
+        self.run_install("all")  # idempotent
+        self.assertEqual((self.home / ".gemini" / "GEMINI.md").read_text().count("no-duct-tape:start"), 1)
+        self.assertEqual(len(json.loads((self.home / ".config" / "opencode" / "opencode.json").read_text())
+                             ["instructions"]), 1)
+
+        self.run_install("all", "--uninstall")
+        self.assertEqual(self.manifest(), [])
+        self.assertFalse((self.home / ".agents" / "skills" / "ndt").exists())
+        self.assertNotIn("no-duct-tape", (self.home / ".gemini" / "GEMINI.md").read_text())
+        self.assertFalse((self.home / ".cursor" / "rules" / "no-duct-tape.mdc").exists())
+        self.assertNotIn("instructions", json.loads((self.home / ".config" / "opencode" / "opencode.json").read_text()))
+
+    def test_shared_skills_stay_while_another_agent_uses_them(self):
+        self.run_install("codex")
+        self.run_install("gemini")
+        self.run_install("codex", "--uninstall")
+        self.assertTrue((self.home / ".agents" / "skills" / "ndt").exists())
+        self.run_install("gemini", "--uninstall")
+        self.assertFalse((self.home / ".agents" / "skills" / "ndt").exists())
+
+    def test_all_skips_agents_with_the_plugin_and_skip_list(self):
+        (self.home / ".claude" / "plugins").mkdir(parents=True)
+        (self.home / ".claude" / "plugins" / "installed_plugins.json").write_text(
+            json.dumps({"plugins": {"no-duct-tape@no-duct-tape": [{}]}}))
+        (self.home / ".gemini").mkdir()
+        (self.home / ".cursor").mkdir()
+        out = self.run_install("all", "--skip", "cursor")
+        self.assertIn("skip: the No Duct Tape plugin is already installed here.", out)
+        self.assertFalse((self.home / ".claude" / "settings.json").exists())
+        self.assertFalse((self.home / ".cursor" / "rules").exists())
+        self.assertEqual(self.manifest(), ["gemini"])
+
+    def test_all_with_no_agent(self):
+        self.assertIn("No supported agent found", self.run_install("all"))
+
+    def test_opencode_keeps_user_config_and_leaves_jsonc_alone(self):
+        oc = self.home / ".config" / "opencode"
+        oc.mkdir(parents=True)
+        (oc / "opencode.json").write_text(json.dumps({"model": "x", "instructions": ["CONTRIBUTING.md"]}))
+        self.run_install("opencode")
+        data = json.loads((oc / "opencode.json").read_text())
+        self.assertEqual(data["model"], "x")
+        self.assertEqual(data["instructions"][0], "CONTRIBUTING.md")
+        self.run_install("opencode", "--uninstall")
+        self.assertEqual(json.loads((oc / "opencode.json").read_text())["instructions"], ["CONTRIBUTING.md"])
+        (oc / "opencode.json").unlink()
+        (oc / "opencode.jsonc").write_text("{ // mine\n}\n")
+        out = self.run_install("opencode")
+        self.assertIn("by hand", out)
+        self.assertEqual((oc / "opencode.jsonc").read_text(), "{ // mine\n}\n")
+
+    def test_windsurf_respects_the_character_limit(self):
+        rules = self.home / ".codeium" / "windsurf" / "memories" / "global_rules.md"
+        rules.parent.mkdir(parents=True)
+        rules.write_text("x" * 3000)
+        out = self.run_install("windsurf")
+        self.assertIn("was NOT added", out)
+        self.assertEqual(rules.read_text(), "x" * 3000)
+
+    def test_copilot_home_is_respected(self):
+        self.env["COPILOT_HOME"] = str(self.home / "cop")
+        self.run_install("copilot")
+        self.assertIn("no-duct-tape:start", (self.home / "cop" / "copilot-instructions.md").read_text())
 
 
 if __name__ == "__main__":

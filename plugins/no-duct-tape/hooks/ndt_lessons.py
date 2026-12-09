@@ -163,7 +163,7 @@ def repo_checks(root):
 # words only (quotes and code removed), case-insensitive. Heuristic by design.
 CORRECTION = [
     # a bare "no" opening the message: "no.", "no, …", "no!" or "no" alone, and "no, not that"
-    r"^\s*no+\s*(?:[,.!;:]|$)",
+    r"^\s*(?:no+|non|nein|nope)\s*(?:[,.!;:]|$)",
     r"^\s*no+\s+(?:non|not|that|this|quello|questo|così|cosi|aspetta|wait|wrong|sbagli\w*)\b",
     # English
     r"\bthat(?:'s| is) (?:wrong|not (?:right|it|correct|what i (?:asked|wanted|meant)))\b",
@@ -179,6 +179,17 @@ CORRECTION = [
     r"\b(?:ancora non funziona|non funziona ancora|continua a non funzionare)\b",
     r"\bancora (?:rotto|non va)\b", r"\btorna indietro\b",
     r"\bannulla (?:tutto|questo|quello|la modifica)\b", r"\brifallo\b", r"\bnon così\b", r"\bnon cosi\b",
+    # Spanish
+    r"\bno es (?:lo que|correcto|eso)\b", r"\best[aá] mal\b", r"\bte (?:dije|ped[ií])\b",
+    r"\bpor qu[eé] (?:has|hiciste)\b", r"\bsigue sin funcionar\b", r"\bdeshaz(?:lo)?\b", r"\bas[ií] no\b",
+    # French
+    r"\bce n'?est pas (?:ça|ca|ce que|correct|bon)\b", r"\bc'?est faux\b", r"\bje (?:t'|vous )ai dit\b",
+    r"\bpourquoi (?:as-tu|tu as|avez-vous)\b", r"\bne marche (?:toujours|plus) pas\b",
+    r"\bne fonctionne toujours pas\b", r"\bannule (?:ça|ca|cela)\b", r"\bpas comme ça\b",
+    # German
+    r"\bdas ist (?:falsch|nicht richtig)\b", r"\bnicht (?:das|was ich) (?:wollte|meinte|gemeint)\b",
+    r"\bich (?:habe dir|hab dir|hatte dir) (?:doch )?gesagt\b", r"\bwarum hast du\b",
+    r"\bfunktioniert (?:immer )?noch nicht\b", r"\bmach das r[üu]ckg[äa]ngig\b",
 ]
 CORRECTION_RX = re.compile("|".join(CORRECTION), re.I | re.M)
 NOT_A_CORRECTION = re.compile(r"^\s*no[- ]?duct[- ]?tape\b", re.I)
@@ -187,14 +198,14 @@ NOT_A_CORRECTION = re.compile(r"^\s*no[- ]?duct[- ]?tape\b", re.I)
 def is_correction(prompt):
     if not isinstance(prompt, str) or not prompt.strip():
         return False
-    text = strip_quotes_and_code(prompt)
+    text = strip_quotes_and_code(prompt.replace("\u2019", "'"))
     if NOT_A_CORRECTION.match(text):
         return False
     return bool(CORRECTION_RX.search(text))
 
 
 LESSON_LINE = re.compile(
-    r"^\s*(?:[-*+]\s+)?(?:\*\*|__)?(?:lesson|lezione)(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(\S.*)$", re.I | re.M)
+    r"^\s*(?:[-*+]\s+)?(?:\*\*|__)?(?:lesson|lezione|lecci[oó]n|le[cç]on|lektion)(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(\S.*)$", re.I | re.M)
 
 
 def proposed_lessons(text):
@@ -231,6 +242,8 @@ def take_correction(session_id):
         return False
     return True
 
+
+TURNED_OFF = "## Lessons\nLessons are turned off here: don't read or apply NDT_LESSONS.md, and don't propose lessons."
 
 PROMPT_CONTEXT = (
     "No Duct Tape: the user's message reads as a correction of your earlier work. Fix it at the cause. "

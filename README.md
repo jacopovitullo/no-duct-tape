@@ -41,7 +41,14 @@ codex plugin add no-duct-tape@no-duct-tape
 ```
 Then run `/hooks` in Codex and trust the three No Duct Tape hooks: Codex asks you to approve plugin hooks once.
 
-That's it. There's nothing to configure, and you keep working the way you already do. Requires `python3` and `git`, which you almost certainly have. For other agents and manual setups, see [Install](docs/install.md).
+**Every agent on your machine at once**
+```sh
+git clone https://github.com/jacopovitullo/no-duct-tape && cd no-duct-tape
+python3 install.py all
+```
+It finds Claude Code, Codex, Gemini CLI, GitHub Copilot CLI, OpenCode, Cursor and Windsurf, and sets each one up globally. Claude Code and Codex get the full setup, stop gate included, unless the plugin is already there. The others get the working standard and the skills, without the stop gate. `python3 install.py all --uninstall` removes it all.
+
+That's it. There's nothing to configure, and you keep working the way you already do. Requires `python3` and `git`, which you almost certainly have. For single agents and manual setups, see [Install](docs/install.md).
 
 ## Design work vs everyday work
 
@@ -65,7 +72,7 @@ That's it. There's nothing to configure, and you keep working the way you alread
 
   Each reply is flagged at most once, and the agent must fix the gap, not reword it.
 - **No leftovers.** The gate checks the lines added this session for TODOs, stubs, `NotImplementedError`, skipped tests, swallowed errors, debug prints outside tests, and commented-out code blocks. These checks are heuristic: they can occasionally flag a legitimate line, and they raise each line only once.
-- **It learns from your "no".** When you correct the agent ("no, that's not what I asked", "ti avevo detto…"), it fixes the cause and proposes one lesson under **Open**, ideally with a command that catches the mistake. Nothing is saved until you approve it. Approved lessons go in `NDT_LESSONS.md`, versioned with your code, and are loaded every session; the stop gate runs their checks, so a lesson with a check is enforced, not just remembered. See [Lessons](docs/how-it-works.md#lessons).
+- **It learns from your "no".** When you correct the agent, in English, Italian, Spanish, French or German ("no, that's not what I asked", "ti avevo detto…", "c'est faux"), it fixes the cause and proposes one lesson under **Open**, ideally with a command that catches the mistake. Nothing is saved until you approve it. Approved lessons go in `NDT_LESSONS.md`, versioned with your code, and are loaded every session; the stop gate runs their checks, so a lesson with a check is enforced, not just remembered. See [Lessons](docs/how-it-works.md#lessons).
 - **Nothing extra.** No features, options or abstractions nobody asked for. It coexists with minimalist plugins such as ponytail: listing what wasn't asked is fine, but leaving out what was asked is not.
 - **Short, honest replies.** Every task ends with three blocks:
   ```
@@ -131,8 +138,10 @@ flowchart LR
 - **The scans are heuristics.** Both the leftover scan and the final-reply check can miss things or flag a legitimate line. Each is raised once: an intended `print` in a command-line tool, or a phrase quoted from you, doesn't hold the agent back. Text in quotes and code blocks is never read as a claim.
 - **The reply check needs the agent's final message.** Claude Code and Codex both send it to the hook. If an agent doesn't, the check is skipped and the skip is logged.
 - **Each task takes a bit longer**, because checks run when the agent stops. The bet is that this costs less than the correction rounds it saves. Ask "how many times did you get stopped this week?" to see what it caught.
-- **Corrections are spotted by phrasing.** A plain "no" that answers one of the agent's questions can read as a correction; the agent then answers `Lesson: none`, and it is asked only once. A correction worded unusually can be missed.
+- **Corrections are spotted by phrasing, in five languages** (English, Italian, Spanish, French, German). A plain "no" that answers one of the agent's questions can read as a correction; the agent then answers `Lesson: none`, and it is asked only once. A correction worded unusually, or in another language, can be missed: the agent still follows the rule to propose a lesson, but nothing checks that it does. The final-reply check reads English and Italian only.
+- **Only Claude Code and Codex have the stop gate.** With `install.py all`, Gemini CLI, Copilot CLI, OpenCode, Cursor and Windsurf get the standard and the skills, which are instructions only. They read `NDT_LESSONS.md` because the standard tells them to, and nothing runs the lessons' checks.
 - **Codex coverage is partial.** Installation from the marketplace was tested in Codex; full working sessions were tested in Claude Code.
+- **The other agents' setups follow their documentation.** The installer is tested on a throwaway home folder, not inside live Gemini CLI, Copilot CLI, OpenCode, Cursor or Windsurf sessions.
 
 ## Docs
 
