@@ -14,7 +14,7 @@ You can also install from inside a session:
 2. Run `/plugin install no-duct-tape@no-duct-tape`.
 3. Run `/reload-plugins`, or start a new session.
 
-To check it loaded, run `/hooks`: you should see a `SessionStart` hook and a `Stop` hook from no-duct-tape.
+To check it loaded, run `/hooks`: you should see a `SessionStart`, a `UserPromptSubmit` and a `Stop` hook from no-duct-tape.
 
 ## Codex
 
@@ -23,7 +23,7 @@ codex plugin marketplace add jacopovitullo/no-duct-tape
 codex plugin add no-duct-tape@no-duct-tape
 ```
 
-Open Codex, run `/hooks` and trust the two No Duct Tape hooks. Codex doesn't run plugin hooks until you have reviewed them, and asks again after each update.
+Open Codex, run `/hooks` and trust the three No Duct Tape hooks. Codex doesn't run plugin hooks until you have reviewed them, and asks again after each update.
 
 If the hooks don't appear in `/hooks` in your Codex version, use the manual install below.
 

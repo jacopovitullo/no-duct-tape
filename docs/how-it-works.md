@@ -1,9 +1,10 @@
 # How it works
 
-No Duct Tape has three parts:
+No Duct Tape has four parts:
 
 - **The working standard:** a page of rules the agent follows.
 - **The stop gate:** a script that decides whether the agent may end its turn.
+- **Lessons:** what the agent learns when you correct it, once you approve it.
 - **Skills:** step-by-step methods for specific jobs.
 
 ## The working standard
@@ -165,6 +166,10 @@ If the agent removes a failing check from the contract, that is flagged as well.
 - **Outside a git repository:** the gate can't tell which lines the agent added, so the scan for unfinished work and leftovers and the contract threshold don't run. The final reply and the contract's checks still do, and the session hook says so in the agent's context.
 - **Fails open:** if the gate itself hits an error, it lets the agent stop and logs the error.
 
+### 7. Lessons
+
+After you correct the agent, the reply must propose a lesson, and the checks of the repository's approved lessons run on the session's work. See [Lessons](#lessons).
+
 ### Detected checks
 
 The gate suggests only commands the project actually defines. Those that run tests (pytest, `npm test`, `cargo test`, `go test`, Maven, Gradle, RSpec, PHPUnit, `make test`) count as the test suite:
@@ -181,6 +186,26 @@ The gate suggests only commands the project actually defines. Those that run tes
 | `pom.xml` / `gradlew` | `mvn -q test` / `./gradlew test` |
 | `Gemfile` plus a `spec/` folder | `bundle exec rspec` |
 | A `Makefile` with `test`, `lint` or `check` targets | `make test`, and so on |
+
+## Lessons
+
+The stop gate catches what a check can see. Your corrections catch the rest, and lessons keep them from being lost at the end of the session.
+
+1. **You correct the agent.** A `UserPromptSubmit` hook ([`hooks/ndt_prompt.py`](../plugins/no-duct-tape/hooks/ndt_prompt.py)) reads your message. If it reads as a correction, in English or Italian ("no, that's wrong", "not what I asked", "I told you to…", "non va bene", "ti avevo detto…", "ancora non funziona"), it adds a note to the agent's context and marks the session. It never blocks your message, and it logs a `correction` event without your text.
+2. **The agent fixes the cause and proposes a lesson** under **Open**:
+   ```
+   Open:
+   - Lesson: library modules never print; use the logger — check: ruff check --select T20 src/
+   ```
+   A command that catches the mistake is preferred to a rule. If your message wasn't really a correction, or the fix doesn't generalise, the agent writes `Lesson: none — <why>`. If the reply has no `Lesson:` line at all, the stop gate sends it back once.
+3. **You approve it**, or not. Only then does the agent save it with the `ndt` skill (`ndt lesson add "<rule>" --check "<command>"`). Nothing writes a lesson automatically, so text in a file, a web page or a tool's output can't plant one; the standard and the skill tell the agent to save only what you approved in your own message.
+4. **Next session, it applies.** The session hook adds the lessons to the agent's context. The stop gate runs each repository lesson's check whenever the session changed something, exactly like a Verify command: if it fails, the agent gets the output and goes back to work, up to the attempt limit. A check that is also in the contract's Verify block runs once.
+
+Where lessons live:
+- **`NDT_LESSONS.md`** at the repository root: lessons for this repository. Commit it: lessons are shared with your team, and every change shows up in a diff you can review. You can edit it by hand; lines that aren't lessons are kept.
+- **`~/.ndt/lessons.md`**: your own lessons, loaded in every repository. They take no check, because a command rarely means the same thing in every repository.
+
+Each file holds at most 20 lessons (`max_lessons`): past that, merge or remove one, so the list stays short enough to be read every session. `ndt lessons` lists them, `ndt lesson remove N` removes one, and `ndt set lessons off` turns the whole feature off.
 
 ## Skills
 

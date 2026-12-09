@@ -10,7 +10,10 @@ When the agent tries to end its turn, this script:
      design work for real options in it;
   3. requires the project's test suite in the Verify block;
   4. runs the Verify commands from .ndt/contract.md and, if one fails,
-     sends the agent back to work with the failing output.
+     sends the agent back to work with the failing output;
+  5. after the user corrected the agent, asks once for a proposed lesson in the
+     reply, and runs the checks of the repository's approved lessons
+     (NDT_LESSONS.md, see ndt_lessons.py).
 
 Protocol (shared by both tools): the hook event arrives as JSON on stdin and
 the decision goes to stdout as JSON. {"decision": "block", "reason": ...}
@@ -32,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ndt_lib import (ALL_SCANS, detect_checks, detect_test_suites, ensure_ndt_dir,  # noqa: E402
                      is_test_command, load_settings, ndt_home)
 import ndt_answer  # noqa: E402
+import ndt_lessons  # noqa: E402
 
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 TEXT_EXTS_SKIPPED_FOR_SCAN = {".md", ".markdown", ".txt", ".rst", ".adoc", ".lock", ".svg"}
@@ -460,6 +464,74 @@ def check_final_answer(event, sid, criteria, cfg):
     return reason, sorted({k for k, _ in found})
 
 
+def check_lesson_proposed(event, sid, cfg):
+    """After a correction (marked by ndt_prompt.py), the reply must propose a lesson. Asked once."""
+    if not cfg["lessons"] or not ndt_lessons.take_correction(sid):
+        return None, []
+    text, _source = ndt_answer.final_message(event)
+    if text is None:
+        return None, ["lesson-check-skipped"]
+    if ndt_lessons.proposed_lessons(text):
+        return None, ["lesson-proposed"]
+    return ndt_lessons.GATE_REASON, ["no-lesson"]
+
+
+def run_lesson_checks(s, root, changes, contract_commands, reasons, kinds, cfg, stop_hook_active):
+    """Run the checks of the repository's lessons on this session's work (git repositories only).
+
+    Returns a system message when the attempt cap is passed, else None."""
+    checks = [(rule, cmd) for rule, cmd in ndt_lessons.repo_checks(root) if cmd not in contract_commands]
+    if not checks:
+        return None
+    try:
+        lessons_text = (root / ndt_lessons.REPO_FILE).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        lessons_text = ""
+
+    def fingerprint(current):
+        return sha(current["fingerprint"], lessons_text)
+
+    if not stop_hook_active:
+        s["lesson_attempts"] = 0
+    fp = fingerprint(changes)
+    if fp == s.get("lesson_fp"):
+        if s.get("lesson_ok"):
+            kinds.append("lesson-verified-cached")
+            return None
+        if not stop_hook_active:
+            kinds.append("known-failure")  # already reported; don't hold a new, unrelated turn
+            return None
+        failed = s.get("lesson_failed") or {}
+        rule, cmd, code, output = failed.get("rule"), failed.get("cmd"), failed.get("code"), failed.get("output", "")
+        unchanged = True
+    else:
+        ok, cmd, code, output = run_verify(root, [c for _, c in checks], cfg["verify_timeout"], cfg["verify_budget"])
+        if ok:
+            s.update(lesson_ok=True, lesson_failed=None, lesson_attempts=0)
+            s["lesson_fp"] = fingerprint(collect_changes(root))  # checks may rewrite files (formatters)
+            kinds.append("lesson-verified")
+            return None
+        rule = next((r for r, c in checks if c == cmd), "")
+        s.update(lesson_ok=False, lesson_fp=fp,
+                 lesson_failed={"rule": rule, "cmd": cmd, "code": code, "output": output})
+        unchanged = False
+    s["lesson_attempts"] = s.get("lesson_attempts", 0) + 1
+    if s["lesson_attempts"] > cfg["max_attempts"]:
+        kinds.append("lesson-gave-up")
+        return (f"No Duct Tape: the check of the lesson “{rule}” (`{cmd}`) still fails after "
+                f"{cfg['max_attempts']} attempts; letting the agent stop so you can decide.")
+    lead = "Nothing has changed since it failed, so it still fails" if unchanged else "It fails"
+    reasons.append(
+        f"Your work breaks a lesson the user approved in {ndt_lessons.REPO_FILE}: “{rule}”. "
+        f"{lead} (attempt {s['lesson_attempts']}/{cfg['max_attempts']}).\n"
+        f"Command: `{cmd}` (exit {code})\n"
+        f"Last lines of output:\n```\n{output}\n```\n"
+        "Fix the work so the lesson holds. Do not edit or remove the lesson to get past this: if it no longer "
+        "fits, say so under **Open** as `Decision: <what> — <why>`.")
+    kinds.append("lesson-failed")
+    return None
+
+
 def has_commits(git_root):
     return run(["git", "rev-parse", "--verify", "-q", "HEAD"], git_root)[0] == 0
 
@@ -495,6 +567,10 @@ def decide(event):
     kinds += answer_kinds
     if answer_reason:
         reasons.append(answer_reason)
+    lesson_reason, lesson_kinds = check_lesson_proposed(event, sid, cfg)
+    kinds += lesson_kinds
+    if lesson_reason:
+        reasons.append(lesson_reason)
 
     # Nothing changed in this session: no work to judge beyond the reply.
     idle = False
@@ -635,7 +711,16 @@ def decide(event):
                     s.update(last_run_ok=False, last_run_fp=fp, last_code=code, last_output=output)
                     system_message = fail(s, reasons, kinds, cmd, code, output, cfg["max_attempts"])
 
-    if reasons or contract is not None:
+    # 6. The checks of the lessons the user approved for this repository.
+    lessons_ran = False
+    if cfg["lessons"] and git_root:
+        before = len(kinds)
+        message = run_lesson_checks(s, root, changes, c["commands"] if c else [], reasons, kinds, cfg,
+                                    event.get("stop_hook_active"))
+        system_message = system_message or message
+        lessons_ran = len(kinds) > before
+
+    if reasons or contract is not None or lessons_ran:
         save_state(ndt_dir, state)
     return finish(reasons, kinds, system_message, root, changes, s, cfg)
 

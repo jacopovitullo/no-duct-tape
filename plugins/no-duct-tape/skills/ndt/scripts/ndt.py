@@ -5,11 +5,14 @@
     ndt.py on | off [--global]        turn it on/off for this repository (or everywhere)
     ndt.py profile relaxed|standard|strict [--global]
     ndt.py set KEY VALUE [--global]   max_attempts, contract_threshold, verify_timeout,
-                                      verify_budget; on/off: answer_check, leftovers,
-                                      design_options, require_tests, require_ticked, log
+                                      verify_budget, max_lessons; on/off: answer_check, leftovers,
+                                      design_options, require_tests, require_ticked, lessons, log
     ndt.py reset KEY [--global]       remove a setting, falling back to the profile
     ndt.py stats [--days N] [--repo NAME | --here]
     ndt.py checks                     verification commands this repository defines
+    ndt.py lessons                    the lessons in force here, numbered
+    ndt.py lesson add RULE [--check CMD] [--global]
+    ndt.py lesson remove N [--global]
     ndt.py help                       all commands and settings, with the values in force here
 
 Repository settings live in <repo>/.ndt/config.json (git-ignored), global ones in
@@ -33,11 +36,12 @@ def _import_hooks():
         if (candidate / "ndt_lib.py").exists():
             sys.path.insert(0, str(candidate))
             import ndt_lib  # noqa: E402
-            return ndt_lib
+            import ndt_lessons  # noqa: E402
+            return ndt_lib, ndt_lessons
     sys.exit("No Duct Tape hooks not found next to this skill or in ~/.ndt/dist. Reinstall the plugin.")
 
 
-lib = _import_hooks()
+lib, lessons_lib = _import_hooks()
 
 KIND_LABELS = {
     "unfinished": "unfinished work caught (TODO, stub, skipped test, swallowed error…)",
@@ -51,6 +55,10 @@ KIND_LABELS = {
     "no-test-suite": "Verify didn't run the test suite",
     "verified": "checks ran and passed",
     "gave-up": "still failing after the attempt cap",
+    "no-lesson": "asked for a lesson after a correction",
+    "lesson-proposed": "proposed a lesson after a correction",
+    "lesson-failed": "sent back because an approved lesson's check failed",
+    "lesson-verified": "lesson checks ran and passed",
 }
 
 
@@ -66,6 +74,8 @@ SETTING_HELP = {
     "leftovers": "flag debug output and commented-out code in the lines added",
     "verify_timeout": "seconds one check may take",
     "verify_budget": "seconds all the checks together may take",
+    "lessons": "notice corrections, ask for a lesson, load approved lessons and run their checks",
+    "max_lessons": "how many lessons each lessons file may hold",
     "log": "record what the gate did, in ~/.ndt/events.jsonl",
 }
 COMMAND_HELP = [
@@ -76,6 +86,9 @@ COMMAND_HELP = [
     ("reset KEY [--global]", "drop a setting and go back to the profile's value"),
     ("stats [--days N] [--repo NAME | --here]", "how often it stopped the agent, and why"),
     ("checks", "the verification commands this repository defines"),
+    ("lessons", "the lessons in force here, numbered"),
+    ("lesson add RULE [--check CMD] [--global]", "save a lesson the user approved"),
+    ("lesson remove N [--global]", "remove lesson N"),
     ("help", "this page"),
 ]
 
@@ -88,7 +101,7 @@ def cmd_help(args, root):
     print("\nSettings, with the value in force in "
           f"{root.name} (numbers take a number, the rest on or off):\n")
     for key in ("enabled", "profile", "max_attempts", "contract_threshold", "design_options",
-                "require_tests", "require_ticked", "answer_check", "leftovers",
+                "require_tests", "require_ticked", "answer_check", "leftovers", "lessons", "max_lessons",
                 "verify_timeout", "verify_budget", "log"):
         value = s[key]
         shown = "on" if value is True else "off" if value is False else value
@@ -140,7 +153,8 @@ def cmd_status(args, root):
     if overrides:
         shown = {k: ("on" if v is True else "off" if v is False else v) for k, v in overrides.items()}
         print("Custom settings: " + ", ".join(f"{k}={v}" for k, v in shown.items()) + ".")
-    for key, label in (("answer_check", "Final-reply check"), ("leftovers", "Leftover scan"), ("log", "Event log")):
+    for key, label in (("answer_check", "Final-reply check"), ("leftovers", "Leftover scan"), ("lessons", "Lessons"),
+                       ("log", "Event log")):
         if not s[key]:
             print(f"{label}: off.")
 
@@ -168,6 +182,11 @@ def cmd_status(args, root):
 
     checks = lib.detect_checks(root)
     print("Checks this repository defines: " + (", ".join(checks) if checks else "none detected") + ".")
+    if s["lessons"]:
+        here = lessons_lib.read_lessons(lessons_lib.lessons_path("repo", root))
+        everywhere = lessons_lib.read_lessons(lessons_lib.lessons_path("global"))
+        with_check = sum(1 for l in here if l["check"])
+        print(f"Lessons: {len(here)} in this repository ({with_check} with a check), {len(everywhere)} global.")
 
 
 def cmd_toggle(args, root, enabled):
@@ -235,6 +254,9 @@ def cmd_stats(args, root):
     for kind, label in KIND_LABELS.items():
         if kinds[kind]:
             print(f"  {kinds[kind]:>5}  {label}")
+    corrections = sum(1 for e in events if e.get("event") == "correction")
+    if corrections:
+        print(f"Corrections noticed in your messages: {corrections}")
     errors = sum(1 for e in events if e.get("event") == "error")
     if errors:
         print(f"Hook errors (the agent was let through): {errors}")
@@ -249,6 +271,40 @@ def cmd_checks(args, root):
         print("\n".join(checks))
     else:
         print("No checks detected. Add the project's test or lint commands to the contract by hand.")
+
+
+def cmd_lessons(args, root):
+    shown = False
+    for scope, title in (("repo", f"In {root.name} ({lessons_lib.REPO_FILE})"),
+                         ("global", f"Everywhere ({lessons_lib.lessons_path('global')})")):
+        items = lessons_lib.read_lessons(lessons_lib.lessons_path(scope, root))
+        if not items:
+            continue
+        shown = True
+        print(title + ":")
+        for i, l in enumerate(items, 1):
+            check = f"  [check: {l['check']}]" if l["check"] else ""
+            date = f"  ({l['date']})" if l["date"] else ""
+            print(f"  {i}. {l['rule']}{check}{date}")
+    if not shown:
+        print("No lessons saved yet.")
+    if not lib.load_settings(root)["lessons"]:
+        print("Lessons are turned off here, so these are not loaded or checked.")
+
+
+def cmd_lesson(args, root):
+    scope = scope_of(args)
+    try:
+        if args.action == "add":
+            cap = lib.load_settings(root)["max_lessons"]
+            path, n = lessons_lib.add_lesson(scope, root, " ".join(args.rule), args.check or "", cap)
+            kind = "with a check the stop gate will run" if args.check else "without a check"
+            print(f"Lesson saved {where(scope, root)} ({path}), {kind}. Lessons there: {n}.")
+        else:
+            removed = lessons_lib.remove_lesson(scope, root, args.number)
+            print(f"Lesson removed {where(scope, root)}: {removed['rule']}")
+    except ValueError as e:
+        sys.exit(f"error: {e}")
 
 
 def main():
@@ -274,6 +330,14 @@ def main():
     group.add_argument("--repo")
     group.add_argument("--here", action="store_true")
     sub.add_parser("checks", help="checks this repository defines")
+    sub.add_parser("lessons", help="the lessons in force here")
+    p = sub.add_parser("lesson", help="save or remove a lesson")
+    actions = p.add_subparsers(dest="action", required=True)
+    a = actions.add_parser("add", parents=[glob], help="save a lesson the user approved")
+    a.add_argument("rule", nargs="+")
+    a.add_argument("--check", help="a command that fails when the lesson is broken (repository lessons only)")
+    r = actions.add_parser("remove", parents=[glob], help="remove lesson N, as numbered by `lessons`")
+    r.add_argument("number", type=int)
 
     args = ap.parse_args()
     root = repo_root()
@@ -289,6 +353,8 @@ def main():
         "reset": cmd_reset,
         "stats": cmd_stats,
         "checks": cmd_checks,
+        "lessons": cmd_lessons,
+        "lesson": cmd_lesson,
         "help": cmd_help,
     }[args.cmd](args, root)
 

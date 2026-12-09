@@ -41,6 +41,8 @@ Everyday work, when there is little to say, takes the short form on one line:
 - `Decision: <what> — <why it's the user's call>`
 - `Out of scope: <problem found outside the task> — <why it matters>`
 
+After the user corrects you, also add `Lesson: <rule in one line>` (with ` — check: <command>` when a command can catch the mistake) or `Lesson: none — <why>`. Save a lesson only once the user approves it, with the `ndt` skill.
+
 ## Contract — `.ndt/contract.md`
 `.ndt/` is git-ignored. Overwrite the contract when a new task starts.
 

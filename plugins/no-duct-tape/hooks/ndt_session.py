@@ -8,9 +8,11 @@
    compaction, so the standard survives long sessions. If the repository has an
    active contract, its goal is appended so the agent picks the task back up;
    otherwise the checks the repository defines (tests, lint) are suggested.
+3. Appends the lessons the user approved (see ndt_lessons.py), unless they are
+   turned off.
 
-With --baseline-only it does step 1 only: for setups where the standard is
-already loaded from AGENTS.md or CLAUDE.md.
+With --baseline-only it skips step 2: for setups where the standard is already
+loaded from AGENTS.md or CLAUDE.md. Lessons are still printed.
 """
 
 import json
@@ -21,6 +23,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 CORE = HERE.parent / "core" / "STANDARD.md"
 sys.path.insert(0, str(HERE))
+import ndt_lessons  # noqa: E402
 import ndt_stop  # noqa: E402  (shared git and snapshot helpers)
 from ndt_lib import detect_checks, load_settings  # noqa: E402
 
@@ -35,7 +38,8 @@ def main():
     cwd = Path(event.get("cwd") or os.getcwd())
     git_root = ndt_stop.repo_root(cwd)
     root = git_root or cwd
-    if not load_settings(root)["enabled"]:
+    cfg = load_settings(root)
+    if not cfg["enabled"]:
         return
 
     try:
@@ -43,7 +47,10 @@ def main():
     except Exception:  # never break session start over a snapshot
         pass
 
+    lessons = ndt_lessons.session_text(root) if cfg["lessons"] else ""
     if "--baseline-only" in sys.argv:
+        if lessons:
+            sys.stdout.write(lessons)
         return
 
     try:
@@ -79,6 +86,8 @@ def main():
                  "the scan for unfinished work and leftovers does not run here, and neither does the "
                  "contract threshold. Only the final reply and the contract's checks are enforced. "
                  "The rules above still apply to you.")
+    if lessons:
+        text += "\n\n" + lessons
     sys.stdout.write(text)
 
 

@@ -5,8 +5,8 @@ Use the plugin when your agent supports it (Claude Code, Codex desktop). Use thi
 script for Codex CLI, for a manual Claude Code setup, or to add the working
 standard to any agent that reads an AGENTS.md file.
 
-    python3 install.py codex                 # skills + AGENTS.md block + Stop hook
-    python3 install.py claude                # skills + CLAUDE.md import + Stop hook
+    python3 install.py codex                 # skills + AGENTS.md block + hooks
+    python3 install.py claude                # skills + CLAUDE.md import + hooks
     python3 install.py agents-md PATH        # standard only, into the AGENTS.md at PATH
     python3 install.py <target> --uninstall  # remove what the target installed
     python3 install.py <target> --dry-run    # show what would change
@@ -27,7 +27,7 @@ HOME = Path.home()
 NDT_HOME = Path(os.environ.get("NDT_HOME") or HOME / ".ndt")
 DIST = NDT_HOME / "dist"
 START, END = "<!-- no-duct-tape:start -->", "<!-- no-duct-tape:end -->"
-HOOK_MARKS = ("ndt_stop.py", "ndt_session.py")
+HOOK_MARKS = ("ndt_stop.py", "ndt_session.py", "ndt_prompt.py")
 SKILLS = sorted(p.name for p in (SRC / "skills").iterdir() if p.is_dir())
 
 DRY = False
@@ -83,8 +83,9 @@ def set_block(path, body, uninstall=False):
 
 
 def set_hooks(path, uninstall=False):
-    """Stop gate, plus a SessionStart hook that only records the session baseline
-    (the standard itself is loaded from AGENTS.md / CLAUDE.md in this setup)."""
+    """Stop gate, a SessionStart hook that records the session baseline and prints the
+    approved lessons (the standard itself is loaded from AGENTS.md / CLAUDE.md in this
+    setup), and a UserPromptSubmit hook that notices corrections."""
     try:
         data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     except ValueError:
@@ -96,6 +97,8 @@ def set_hooks(path, uninstall=False):
         "SessionStart": {"matcher": "startup|resume|clear|compact",
                          "hooks": [{"type": "command", "timeout": 30,
                                     "command": f'python3 "{DIST / "hooks" / "ndt_session.py"}" --baseline-only'}]},
+        "UserPromptSubmit": {"hooks": [{"type": "command", "timeout": 10,
+                                        "command": f'python3 "{DIST / "hooks" / "ndt_prompt.py"}"'}]},
     }
     for event, group in wanted.items():
         groups = [g for g in hooks.get(event, [])
