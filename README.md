@@ -24,6 +24,8 @@ No Duct Tape makes the agent deliver **the minimum that completely does what was
 
 On real design decisions it compares options before coding and picks the smallest one that meets every criterion. It fixes causes, not symptoms. And it can't end its turn while a check fails or its reply admits unfinished work.
 
+When you correct it anyway, the correction isn't lost: it becomes a lesson you approve, loaded in every later session and, when a command can catch the mistake, enforced by the same gate.
+
 ## Quick start
 
 **Claude Code**
@@ -101,11 +103,11 @@ The agent uses these on its own when the task matches. You can also call them by
 | `root-cause` | Bugs and fixes that didn't work: reproduce, competing hypotheses, fix the cause, regression test, sweep for the same bug elsewhere |
 | `adversarial-review` | Checkpoints only: two independent reviewers (product and technical), ideally on two different models, who then challenge each other. Modes: before a merge, before a big build, or a full product assessment with a backlog and roadmap. [Details](docs/review.md) |
 | `security-lens` | Authentication, input, secrets, sensitive data, AI agents: a quick threat model and tests that prove each protection |
-| `ndt` | Turning it on or off, profiles, settings, status, stats |
+| `ndt` | Turning it on or off, profiles, settings, status, stats, and saving, listing or removing lessons |
 
 ## How it works
 
-The working standard is a page of rules the agent receives at the start of every session and after each compaction. The stop gate is a script, not a prompt, so the agent can't talk its way past it. The gate only judges work done in the current session: uncommitted work that was already in your repo is left alone. The full mechanics are in [How it works](docs/how-it-works.md).
+The working standard is a page of rules the agent receives at the start of every session and after each compaction. The stop gate is a script, not a prompt, so the agent can't talk its way past it. The gate only judges work done in the current session: uncommitted work that was already in your repo is left alone. When you correct the agent, a third hook notices it, and the lessons you approve are loaded at the next session start and checked by the gate. The full mechanics are in [How it works](docs/how-it-works.md).
 
 ```mermaid
 flowchart LR
@@ -117,6 +119,10 @@ flowchart LR
     E --> F[Stop gate]
     F -->|failing check, leftovers<br/>or a 'done, but…' reply| D
     F -->|all clear| G[Done · Proof · Open]
+    G -->|you correct it| H[Lesson proposed]
+    H -->|you approve| I[NDT_LESSONS.md]
+    I -.->|loaded next session| B
+    I -.->|its checks run| F
 ```
 
 ## Limits
