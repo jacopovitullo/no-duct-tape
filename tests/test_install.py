@@ -55,6 +55,10 @@ class InstallTests(unittest.TestCase):
                   for h in g["hooks"]]
         self.assertEqual(len(starts), 1)
         self.assertIn("--baseline-only", starts[0])
+        prompts = [h["command"] for g in json.loads((codex / "hooks.json").read_text())["hooks"]["UserPromptSubmit"]
+                   for h in g["hooks"]]
+        self.assertEqual(len(prompts), 1)
+        self.assertIn("ndt_prompt.py", prompts[0])
         for name in SKILLS:
             self.assertTrue((self.home / ".agents" / "skills" / name / "SKILL.md").exists(), name)
         self.assertTrue((self.home / ".ndt" / "dist" / "hooks" / "ndt_stop.py").exists())
@@ -64,6 +68,7 @@ class InstallTests(unittest.TestCase):
         self.assertNotIn("no-duct-tape:start", agents)
         self.assertIn("Use tabs.", agents)
         self.assertEqual(self.stop_commands(codex / "hooks.json"), ["echo mine"])
+        self.assertNotIn("UserPromptSubmit", json.loads((codex / "hooks.json").read_text())["hooks"])
         self.assertFalse((self.home / ".agents" / "skills" / "adversarial-review").exists())
 
     def test_claude_install_uses_import_and_settings_hook(self):
@@ -86,6 +91,15 @@ class InstallTests(unittest.TestCase):
         p = subprocess.run([sys.executable, str(hook)], input=json.dumps({"cwd": str(self.home)}),
                            capture_output=True, text=True, env=self.env)
         self.assertEqual(json.loads(p.stdout), {})
+
+    def test_installed_prompt_hook_runs(self):
+        self.run_install("codex")
+        hook = self.home / ".ndt" / "dist" / "hooks" / "ndt_prompt.py"
+        p = subprocess.run([sys.executable, str(hook)],
+                           input=json.dumps({"cwd": str(self.home), "prompt": "no, that's wrong"}),
+                           capture_output=True, text=True, env=self.env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("Lesson:", json.loads(p.stdout)["hookSpecificOutput"]["additionalContext"])
 
     def test_installed_control_script_finds_the_hooks(self):
         self.run_install("codex")

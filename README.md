@@ -37,7 +37,7 @@ claude plugin install no-duct-tape@no-duct-tape
 codex plugin marketplace add jacopovitullo/no-duct-tape
 codex plugin add no-duct-tape@no-duct-tape
 ```
-Then run `/hooks` in Codex and trust the two No Duct Tape hooks: Codex asks you to approve plugin hooks once.
+Then run `/hooks` in Codex and trust the three No Duct Tape hooks: Codex asks you to approve plugin hooks once.
 
 That's it. There's nothing to configure, and you keep working the way you already do. Requires `python3` and `git`, which you almost certainly have. For other agents and manual setups, see [Install](docs/install.md).
 
@@ -63,19 +63,21 @@ That's it. There's nothing to configure, and you keep working the way you alread
 
   Each reply is flagged at most once, and the agent must fix the gap, not reword it.
 - **No leftovers.** The gate checks the lines added this session for TODOs, stubs, `NotImplementedError`, skipped tests, swallowed errors, debug prints outside tests, and commented-out code blocks. These checks are heuristic: they can occasionally flag a legitimate line, and they raise each line only once.
+- **It learns from your "no".** When you correct the agent ("no, that's not what I asked", "ti avevo detto…"), it fixes the cause and proposes one lesson under **Open**, ideally with a command that catches the mistake. Nothing is saved until you approve it. Approved lessons go in `NDT_LESSONS.md`, versioned with your code, and are loaded every session; the stop gate runs their checks, so a lesson with a check is enforced, not just remembered. See [Lessons](docs/how-it-works.md#lessons).
 - **Nothing extra.** No features, options or abstractions nobody asked for. It coexists with minimalist plugins such as ponytail: listing what wasn't asked is fine, but leaving out what was asked is not.
 - **Short, honest replies.** Every task ends with three blocks:
   ```
   Done  — what changed
   Proof — what was run, and the result
   Open  — none, or only: Decision: … — why it's your call / Out of scope: … — why it matters
+          (after a correction, also Lesson: … or Lesson: none — why)
   ```
 
 ## Controls: just ask
 
 No config files and no environment variables. Tell the agent what you want:
 
-> "turn no duct tape off in this repo" · "make it stricter" · "go back to normal" · "is no duct tape on?" · "how many times did it stop you this week?" · "which checks does this repo have?"
+> "turn no duct tape off in this repo" · "make it stricter" · "go back to normal" · "is no duct tape on?" · "how many times did it stop you this week?" · "which checks does this repo have?" · "yes, save that lesson" · "show the lessons"
 
 These requests go through the built-in `ndt` skill. You can also call it directly: `/no-duct-tape:ndt status` in Claude Code, `$ndt status` in Codex.
 
@@ -123,6 +125,7 @@ flowchart LR
 - **The scans are heuristics.** Both the leftover scan and the final-reply check can miss things or flag a legitimate line. Each is raised once: an intended `print` in a command-line tool, or a phrase quoted from you, doesn't hold the agent back. Text in quotes and code blocks is never read as a claim.
 - **The reply check needs the agent's final message.** Claude Code and Codex both send it to the hook. If an agent doesn't, the check is skipped and the skip is logged.
 - **Each task takes a bit longer**, because checks run when the agent stops. The bet is that this costs less than the correction rounds it saves. Ask "how many times did you get stopped this week?" to see what it caught.
+- **Corrections are spotted by phrasing.** A plain "no" that answers one of the agent's questions can read as a correction; the agent then answers `Lesson: none`, and it is asked only once. A correction worded unusually can be missed.
 - **Codex coverage is partial.** Installation from the marketplace was tested in Codex; full working sessions were tested in Claude Code.
 
 ## Docs

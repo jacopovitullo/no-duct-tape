@@ -117,8 +117,10 @@ LABEL_LINE = re.compile(rf"^\s*(?:[-*+]\s+)?(?:\*\*|__)?{LABEL}(?:\*\*|__)?\s*(?
 OPEN_HEAD = re.compile(r"^\s*(?:[-*+]\s+)?(?:\*\*|__)?(?:open|aperto|aperti)(?:\*\*|__)?\s*(?:[:—–-]\s*(.*))?$", re.I)
 NONE = re.compile(r"^(?:none|nothing|n/?a|nessun[oa]?|niente|nulla|-|—|–)\s*\.?$", re.I)
 ITEM_KIND = re.compile(
-    r"^(?:decision|decisione|your call|da decidere|scelta tua|out of scope|fuori scopo|fuori ambito)\s*[:—–-]\s*(.+)$",
+    r"^(?:decision|decisione|your call|da decidere|scelta tua|out of scope|fuori scopo|fuori ambito|"
+    r"lesson|lezione)\s*[:—–-]\s*(.+)$",
     re.I)
+LESSON_KIND = re.compile(r"^(?:lesson|lezione)\s*[:—–-]", re.I)
 REASON = re.compile(r"\s[—–-]\s+\S+\s+\S+|\b(?:because|since|as it|perché|poiché|visto che|dato che|so that|"
                     r"affinché|in quanto)\b|\(\S+\s+\S+", re.I)
 
@@ -178,6 +180,8 @@ def check_open(text):
         m = ITEM_KIND.match(item)
         if not m:
             problems.append(f"Open item is not a user decision or an out-of-scope problem: “{item[:140]}”")
+        elif LESSON_KIND.match(item):
+            continue  # a proposed lesson (ndt_lessons.py) needs no reason: the user approves it or not
         elif not REASON.search(" " + m.group(1)):
             problems.append(f"Open item has no reason: “{item[:140]}”")
     return problems

@@ -37,9 +37,10 @@ PROFILE_SUMMARY = {
                "flags all unfinished-work patterns"),
 }
 DEFAULTS = {"enabled": True, "profile": "standard", "verify_timeout": 300, "verify_budget": 840, "log": True,
-            "answer_check": True, "leftovers": True}
-INT_KEYS = {"max_attempts", "contract_threshold", "verify_timeout", "verify_budget"}
-BOOL_KEYS = {"enabled", "log", "answer_check", "leftovers", "design_options", "require_tests", "require_ticked"}
+            "answer_check": True, "leftovers": True, "lessons": True, "max_lessons": 20}
+INT_KEYS = {"max_attempts", "contract_threshold", "verify_timeout", "verify_budget", "max_lessons"}
+BOOL_KEYS = {"enabled", "log", "answer_check", "leftovers", "design_options", "require_tests", "require_ticked",
+             "lessons"}
 SETTABLE = INT_KEYS | BOOL_KEYS | {"profile"}
 ENV_INTS = {"max_attempts": "NDT_MAX_ATTEMPTS", "contract_threshold": "NDT_CONTRACT_THRESHOLD",
             "verify_timeout": "NDT_VERIFY_TIMEOUT", "verify_budget": "NDT_VERIFY_BUDGET"}

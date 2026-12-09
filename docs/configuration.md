@@ -17,6 +17,10 @@ You don't need to configure anything: the defaults are the `standard` profile. T
 | "is it on? what's the current contract?" | `ndt status` |
 | "how many times did it stop you this week?" | `ndt stats --days 7` |
 | "which checks does this repo have?" | `ndt checks` |
+| "yes, save that lesson" | `ndt lesson add "<rule>" --check "<command>"` |
+| "save it for every repo" | `ndt lesson add "<rule>" --global` |
+| "show the lessons" / "remove lesson 2" | `ndt lessons` / `ndt lesson remove 2` |
+| "stop learning from my corrections" | `ndt set lessons off` |
 
 To call it by name:
 - **Claude Code:** `/no-duct-tape:ndt status`
@@ -51,6 +55,8 @@ Two checks are on in **every** profile and change only with an explicit setting:
 | `require_ticked` | on / off: every contract criterion must be ticked before the reply | from the profile |
 | `answer_check` | on / off: check the final reply | on, in every profile |
 | `leftovers` | on / off: flag debug prints and commented-out code | on, in every profile |
+| `lessons` | on / off: notice corrections, ask for a lesson, load approved lessons and run their checks | on, in every profile |
+| `max_lessons` | how many lessons each lessons file may hold | 20 |
 | `verify_timeout` | seconds per check | 300 |
 | `verify_budget` | seconds for all checks together | 840 |
 | `log` | on / off | on |
@@ -84,6 +90,8 @@ Each time the gate evaluates a stop, it adds a line to `~/.ndt/events.jsonl`. A 
 - the size of the change;
 - the profile;
 - the repository folder name.
+
+When a message of yours reads as a correction, a `correction` line is added too, with the same fields and without your text.
 
 It contains **no code, no prompts and no file contents**, and it never leaves your machine.
 
